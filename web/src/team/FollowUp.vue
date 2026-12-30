@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import SkipDialog from "./SkipDialog.vue";
 import type { Task } from "./client";
 const props = defineProps<{ task: Task; owner: boolean }>();
 const emit = defineEmits<{
@@ -7,7 +8,7 @@ const emit = defineEmits<{
   resolve: [action: string, index: number, note: string];
 }>();
 const notes = ref<Record<number, string>>({});
-const finishNote = ref("");
+const selected = ref<number>();
 const items = computed(() => props.task.report?.pending || []);
 const canAct = computed(
   () =>
@@ -26,17 +27,17 @@ const outcomes: Record<string, string> = {
 const final = (result?: string) =>
   ["passed", "failed", "skipped"].includes(result || "");
 const left = computed(() => items.value.filter((i) => !final(i.result)).length);
-function skip(index: number) {
-  const reason = window.prompt("请填写跳过原因，报告会标为未执行。")?.trim();
-  if (reason) emit("resolve", "skipPending", index, reason.slice(0, 180));
-}
-function finish() {
-  if (
-    !finishNote.value.trim() ||
-    !confirm("确认结束？所有未处理项将记为跳过，已执行结果不变。")
-  )
-    return;
-  emit("resolve", "finish", -1, finishNote.value);
+const targets = computed(() =>
+  items.value.filter(
+    (item, i) =>
+      !final(item.result) && (selected.value === -1 || selected.value === i),
+  ),
+);
+function confirmSkip(note: string) {
+  const index = selected.value;
+  if (index === undefined) return;
+  selected.value = undefined;
+  emit("resolve", index === -1 ? "finish" : "skipPending", index, note);
 }
 </script>
 <template>
@@ -86,21 +87,32 @@ function finish() {
           >
             {{ notes[i] ? "生成补测方案" : "让 Agent 再找一次" }}
           </button>
-          <button @click="skip(i)">跳过此项</button>
+          <button @click="selected = i">跳过此项</button>
         </div>
       </template>
     </article>
   </details>
-  <details v-if="canAct && !items.some((i) => i.active)" class="finish">
-    <summary>{{ left ? "跳过剩余项并完成" : "结束任务并保留结果" }}</summary>
-    <textarea
-      rows="2"
-      v-model.trim="finishNote"
-      placeholder="请填写结束原因，保留原有失败和阻塞记录"
-      maxlength="180"
-    ></textarea>
-    <button :disabled="!finishNote" @click="finish">确认完成</button>
-  </details>
+  <button
+    v-if="canAct && !items.some((i) => i.active)"
+    class="finish"
+    @click="selected = -1"
+  >
+    {{ left ? "跳过剩余项并完成" : "结束任务并保留结果" }}
+  </button>
+  <SkipDialog
+    v-if="
+      canAct &&
+      selected !== undefined &&
+      (selected === -1
+        ? !items.some((i) => i.active)
+        : targets.length && !targets[0].active)
+    "
+    :names="targets.map((i) => i.name)"
+    :finish="selected === -1"
+    :last="left === 1"
+    @cancel="selected = undefined"
+    @confirm="confirmSkip"
+  />
   <p v-if="task.finishNote">结束原因 · {{ task.finishNote }}</p>
 </template>
 <style scoped>
