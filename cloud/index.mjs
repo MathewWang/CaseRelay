@@ -1,4 +1,5 @@
 import {
+  appendScenario,
   confirmPlan,
   matchesRoutine,
   pinRoutine,
@@ -99,7 +100,11 @@ async function put(pk, sk, value, previous, parentChange, routineChange) {
     ) {
       const r = await get(partition, value.routineId);
       if (matchesRoutine(value, r)) {
-        if (value.status === "review")
+        if (
+          value.status === "review" &&
+          JSON.stringify(value.scenarios || []) ===
+            JSON.stringify(r.scenarios || [])
+        )
           routineChange = { old: r, next: { ...r, draftId: sk } };
         else if (r.draftId === sk)
           routineChange = { old: r, next: { ...r, draftId: undefined } };
@@ -207,18 +212,27 @@ async function team(user, name, b) {
         name,
         routines: templates.filter((r) => !scope || projectKey(r) === scope),
         devices: devices.map(publicDevice),
-        tasks: tasks.map(({ report, planInputs, legacySteps, ...task }) => ({
-          ...task,
-          ...(!task.parentId &&
-          ["partial", "failed", "blocked"].includes(task.status)
-            ? {
-                remaining: unresolved({ report }),
-                ...(task.status === "partial"
-                  ? { progress: summarize({ ...task, report }).progress }
-                  : {}),
-              }
-            : {}),
-        })),
+        tasks: tasks.map(
+          ({
+            report,
+            planInputs,
+            legacySteps,
+            baseInputs,
+            scenarios,
+            ...task
+          }) => ({
+            ...task,
+            ...(!task.parentId &&
+            ["partial", "failed", "blocked"].includes(task.status)
+              ? {
+                  remaining: unresolved({ report }),
+                  ...(task.status === "partial"
+                    ? { progress: summarize({ ...task, report }).progress }
+                    : {}),
+                }
+              : {}),
+          }),
+        ),
       };
     }
     case "register": {
@@ -407,6 +421,8 @@ async function team(user, name, b) {
         routineTitle,
         dataPlan: old.dataPlan,
         readOnlyBlind: old.readOnlyBlind,
+        scenarios: old.scenarios,
+        scenarioOffset: old.scenarios?.length,
         sourceId: old.id,
         status: "queued",
       };
@@ -444,7 +460,29 @@ async function team(user, name, b) {
       const routine =
         trigger || (save && b.id) ? await get(routines, b.id) : undefined;
       if (trigger || (save && b.id)) check(routine, "固定任务不存在，请刷新");
-      const refresh = trigger && b.refresh === true;
+      const append = trigger && !!b.scenario;
+      let scenarios = routine?.scenarios;
+      let basePlan;
+      if (append) {
+        check(routine.revision === b.revision, "固定任务已修改，请重新打开");
+        try {
+          scenarios = appendScenario(routine, b.scenario);
+        } catch (e) {
+          check(false, e.message);
+        }
+        const previous = routine.draftId || routine.confirmedId;
+        if (previous) {
+          const t = await get("tasks", previous);
+          if (
+            t &&
+            matchesRoutine(t, routine) &&
+            t.owner === user &&
+            t.status !== "cancelled"
+          )
+            basePlan = t;
+        }
+      }
+      const refresh = trigger && (b.refresh === true || append);
       if (trigger) b = { ...routine, action: "triggerRoutine" };
       const d = await get("devices", b.device);
       check(d && d.owner === user);
@@ -489,6 +527,7 @@ async function team(user, name, b) {
           (routine.dataPlan || "") === dataPlan &&
           JSON.stringify(sites) === JSON.stringify(routine.sites);
         const item = {
+          scenarios,
           ...(same
             ? routine
             : {
@@ -531,7 +570,12 @@ async function team(user, name, b) {
         ...(trigger
           ? {
               readOnlyBlind: routine.readOnlyBlind,
-              reuseId: refresh ? undefined : routine.reuseId,
+              scenarios,
+              scenarioOffset: basePlan?.scenarios?.length || 0,
+              baseInputs: basePlan?.planInputs || basePlan?.report?.inputs,
+              reuseId:
+                basePlan?.id ||
+                (refresh && !append ? undefined : routine.reuseId),
               routineId: routine.id,
               routineTitle: routine.title,
               revision: routine.revision,
@@ -626,7 +670,14 @@ async function team(user, name, b) {
       }
       const id = Date.now() + "-" + randomUUID();
       const task = makeTask(pr, id, Date.now());
-      await put("tasks", id, task);
+      await put(
+        "tasks",
+        id,
+        task,
+        undefined,
+        undefined,
+        append ? { old: routine, next: { ...routine, scenarios } } : undefined,
+      );
       return task;
     }
     case "detail": {
@@ -649,6 +700,8 @@ async function team(user, name, b) {
         const r = await get(routines, task.routineId);
         check(
           matchesRoutine(task, r) &&
+            JSON.stringify(task.scenarios || []) ===
+              JSON.stringify(r.scenarios || []) &&
             (!r.draftId || r.draftId === task.id) &&
             (!r.confirmedId || r.confirmedId < task.id),
           "方案已更新，请打开固定任务的最新用例",
@@ -720,6 +773,7 @@ async function team(user, name, b) {
               projectId: task.projectId,
               project: task.project,
               sites: task.sites,
+              scenarios: task.scenarios,
               title: change.next.project + " · " + change.next.title,
               dataPlan: task.dataPlan,
               goal: task.goal,
@@ -837,6 +891,7 @@ async function runner(token, b) {
           if (
             !task ||
             !statuses[task.status] ||
+            (task.scenarios?.length && !b.scenarios) ||
             (task.planRef && !b.separateStart)
           )
             return null;
@@ -851,7 +906,7 @@ async function runner(token, b) {
     const task = tasks.find((t) => t.status !== "queued") || tasks[0];
     if (!task) return {};
     const saved = await get("tasks", task.id);
-    if (!saved || saved.planRef) return {};
+    if (!saved || saved.planRef || saved.scenarios?.length) return {};
     return { task: runnerWork(saved) };
   }
   const task = await get("tasks", b.id);

@@ -22,6 +22,7 @@ import {
   attached,
   type Board,
   type Routine,
+  type Scenario,
   type CaseStep,
   type Device,
   type Task,
@@ -460,6 +461,18 @@ async function pinTask(task: Task) {
   ];
   await refresh();
 }
+async function analyzeScenario(r: Routine, note: string, image: string) {
+  if (!local.value) await openRunner();
+  if (!local.value || terminal.value || setupError.value)
+    throw Error(setupError.value || "请在执行设备中完成本机授权后再试");
+  if (attached.value !== r.device)
+    throw Error("请在固定任务绑定的电脑上提取场景");
+  return localCall<Scenario>("feedback", {
+    projectId: r.projectId || "default",
+    note,
+    image,
+  });
+}
 async function triggerRoutine(action: string, id: string) {
   if (action === "detail") return openRelated(id);
   const t =
@@ -763,6 +776,8 @@ async function readPR() {
           <RoutineManager
             v-if="drawer === 'routines'"
             :templates="board.routines || []"
+            :analyze="analyzeScenario"
+            @saved="(t) => run(() => routineCreated(t))"
             :targets="targets"
             :initial="selected"
             :create="newRoutine"
@@ -1203,6 +1218,17 @@ npm start</pre>
                   手动刷新用例 · 确认新版后更新固定任务
                 </p>
                 <p>{{ current.goal }}</p>
+                <details
+                  v-for="(s, index) in current.scenarios"
+                  :key="index"
+                  class="hint"
+                >
+                  <summary>补充场景 · {{ s.priority }} · {{ s.title }}</summary>
+                  <p>反馈 · {{ s.symptom }}</p>
+                  <p>前置 · {{ s.precondition }}</p>
+                  <p>路径 · {{ s.steps }}</p>
+                  <p>预期 · {{ s.expected }}</p>
+                </details>
                 <div class="hint" v-if="current.dataPlan">
                   <b>仅操作本次自建数据</b>
                   <p style="white-space: pre-wrap; overflow-wrap: anywhere">

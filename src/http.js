@@ -25,12 +25,16 @@ export function createHttp({
   });
   attachPairing(app, { base, dir, origin, consent });
   for (const [url, handler] of Object.entries(routes)) {
-    app.post(url, async (req) => {
-      assert(
-        req.body && typeof req.body === "object" && !Array.isArray(req.body),
-      );
-      return dispatch(handler, req.body);
-    });
+    app.post(
+      url,
+      url === "/feedback" ? { bodyLimit: 4300000 } : {},
+      async (req) => {
+        assert(
+          req.body && typeof req.body === "object" && !Array.isArray(req.body),
+        );
+        return dispatch(handler, req.body);
+      },
+    );
   }
   app.get("/*", async (req, res) => {
     const url = req.url.split("?")[0];

@@ -1,3 +1,4 @@
+import { extendPlan } from "./domain/extend-plan.js";
 import { validateSettings } from "./routes/projects.js";
 import { replayPlan } from "./domain/replay.js";
 import fs from "node:fs";
@@ -279,6 +280,7 @@ export function attachWorker(
         multi: true,
         dataPolicy: 1,
         separateStart: true,
+        scenarios: true,
         used: slots.used,
       });
       if (binding !== b || stopped || !tasks?.length) return;
@@ -366,7 +368,9 @@ export function attachWorker(
             state.runs.find((r) => r.teamId === task.sourceId) ??
             (fs.existsSync(prior) ? JSON.parse(fs.readFileSync(prior)) : null);
           proposal = replayPlan(
-            source,
+            source && task.baseInputs
+              ? { ...source, plan: task.baseInputs }
+              : source,
             task,
             state.env,
             forProject(state).revisions(),
@@ -384,6 +388,16 @@ export function attachWorker(
             supplement: !!task.parentId,
             originalSha: task.originalSha,
           });
+        if (task.scenarios?.length)
+          proposal = await extendPlan(proposal, task, (feedback) =>
+            local("/generate", {
+              sites: task.sites,
+              goal: feedback.title,
+              scope: task.routineTitle,
+              feedback,
+              caseLimit: 1,
+            }),
+          );
       } catch (e) {
         await update("blocked", e.message.slice(0, 160));
         return;

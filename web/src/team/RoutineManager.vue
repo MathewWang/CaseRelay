@@ -1,11 +1,19 @@
 <script setup lang="ts">
 import { projectKey } from "./projects";
 import TestData from "../shared/TestData.vue";
+import ScenarioEditor from "./ScenarioEditor.vue";
 import RoutineActions from "./RoutineActions.vue";
 import { computed, onMounted, ref } from "vue";
-import { team, type Routine, type Device, type Task } from "./client";
+import {
+  team,
+  type Scenario,
+  type Routine,
+  type Device,
+  type Task,
+} from "./client";
 const props = defineProps<{
   templates: Routine[];
+  analyze: (r: Routine, note: string, image: string) => Promise<Scenario>;
   targets: (Device & { key: string })[];
   initial: string;
   create: boolean;
@@ -14,8 +22,10 @@ const props = defineProps<{
 const emit = defineEmits<{
   trigger: [action: string, id: string];
   changed: [];
+  saved: [task: Task];
   bind: [];
 }>();
+const adding = ref<Routine>();
 const items = ref<Routine[]>([]),
   busy = ref(false),
   error = ref(""),
@@ -100,6 +110,13 @@ onMounted(() => {
         执行设备
       </button></template
     >
+    <ScenarioEditor
+      v-else-if="adding"
+      :routine="adding"
+      :analyze="analyze"
+      @cancel="adding = undefined"
+      @saved="(t) => emit('saved', t)"
+    />
     <form v-else-if="editing" @submit.prevent="act(save)">
       <div class="row between">
         <h3>{{ id ? "编辑" : "新建" }}固定任务</h3>
@@ -175,13 +192,21 @@ onMounted(() => {
         <p v-else-if="r.readOnlyBlind">只读盲测</p>
         <p>{{ r.goal }}</p>
         <p v-if="r.dataPlan">自建数据 · {{ r.dataPlan }}</p>
+        <details v-for="(s, index) in r.scenarios" :key="index">
+          <summary>{{ s.priority }} · {{ s.title }}</summary>
+          <p>{{ s.symptom }}</p>
+          <p>{{ s.precondition }}</p>
+          <p>{{ s.steps }}</p>
+          <p>预期 · {{ s.expected }}</p>
+        </details>
         <div class="row">
           <RoutineActions
             :routine="r"
             :tasks="tasks"
             :busy="busy"
             @action="(action, id) => $emit('trigger', action, id)"
-          /><button @click="edit(r)">编辑</button
+          /><button @click="adding = r">补充场景</button
+          ><button @click="edit(r)">编辑</button
           ><button @click="act(() => remove(r))">删除</button>
         </div>
       </article>

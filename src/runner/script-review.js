@@ -99,4 +99,5 @@ export async function runStages(r, s, save, actions) {
     group.status =
     attempt.status =
       errors.length ? "blocked" : "passed";
+  if (r.status === "passed" && r.pending?.length) r.status = "partial";
 }

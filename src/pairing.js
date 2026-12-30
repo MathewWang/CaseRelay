@@ -61,6 +61,7 @@ export function attachPairing(
         "/team/connect",
         "/team/wake",
         "/github",
+        "/feedback",
       ].includes(req.routeOptions.url)
     )
       return res.code(403).send({ error: "只能从本机访问此操作" });

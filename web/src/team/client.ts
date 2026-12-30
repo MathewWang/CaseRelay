@@ -38,7 +38,16 @@ export type CaseStep = {
   value: string;
   label?: string;
 };
+export type Scenario = {
+  priority: "P0" | "P1";
+  title: string;
+  symptom: string;
+  precondition: string;
+  steps: string;
+  expected: string;
+};
 export type Routine = {
+  scenarios?: Scenario[];
   originId?: string;
   reuseId?: string;
   pr?: number;
@@ -58,6 +67,7 @@ export type Routine = {
   sites: string[];
 };
 export type Task = {
+  scenarios?: Scenario[];
   revision?: string;
   legacySteps?: string[];
   planInputs?: CaseStep[];

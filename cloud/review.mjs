@@ -105,3 +105,33 @@ export function runnerWork({ report, ...task }) {
   }
   return task;
 }
+
+export function appendScenario(r, input) {
+  const previous = r.scenarios || [];
+  const scenario = {};
+  for (const field of [
+    "priority",
+    "title",
+    "symptom",
+    "precondition",
+    "steps",
+    "expected",
+  ]) {
+    const text = input?.[field];
+    if (
+      typeof text !== "string" ||
+      !text.trim() ||
+      text.length > (field === "title" ? 80 : 300) ||
+      /data:image\//i.test(text)
+    )
+      throw Error("请填写完整的场景文字，不要提交图片数据");
+    scenario[field] = text.trim();
+  }
+  if (!["P0", "P1"].includes(scenario.priority)) throw Error("请选择 P0 或 P1");
+  if (
+    previous.some((item) => JSON.stringify(item) === JSON.stringify(scenario))
+  )
+    throw Error("此场景已保存，请刷新查看");
+  if (previous.length >= 6) throw Error("单个固定任务最多补充 6 个场景");
+  return [...previous, scenario];
+}

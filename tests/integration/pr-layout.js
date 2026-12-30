@@ -90,6 +90,23 @@ try {
       submission = route.request().postDataJSON();
       return route.fulfill({ json: { batch: "trial" } });
     }
+    if (path === "/feedback") {
+      assert.match(
+        route.request().postDataJSON().image,
+        /^data:image\/jpeg;base64,/,
+      );
+      return route.fulfill({
+        json: {
+          priority: "P0",
+          title: "编辑冲突",
+          symptom: "Conflict",
+          steps: "编辑 → 提交",
+          precondition: "私有测试剧本",
+          expected: "返回明确结果",
+        },
+        headers: { "access-control-allow-origin": origin },
+      });
+    }
     const responses = {
       "/pair/ready": { ready: true },
       "/pair/authorize": { code: "test" },
@@ -191,6 +208,26 @@ try {
   assert.deepEqual(routine.sites, ["web"]);
   await page.locator(".drawer .head button").click();
 
+  await page.getByRole("button", { name: "管理固定任务" }).click();
+  await page.getByText("补充场景", { exact: true }).click();
+  await page
+    .locator("input[type=file]")
+    .setInputFiles({
+      name: "case.png",
+      mimeType: "image/png",
+      buffer: await page.screenshot(),
+    });
+  await page.getByAltText("反馈截图预览").waitFor();
+  await page.getByText("AI 提取场景", { exact: true }).click();
+  assert.equal(await page.getByLabel("场景名称").inputValue(), "编辑冲突");
+  await page.getByLabel("场景名称").fill("修改后的场景");
+  await page.getByText("追加并生成新版用例", { exact: true }).click();
+  await page.getByText(/方案未通过步骤校验/).waitFor();
+  const append = triggers.pop();
+  assert.equal(append.scenario.title, "修改后的场景");
+  assert.equal(append.id, "feed");
+  assert.ok(!JSON.stringify(append).includes("data:image"));
+  await page.locator(".drawer .head button").click();
   const shelf = page.locator(".shelf");
   await shelf.getByTitle("搜索固定任务").click();
   await shelf.locator("input").fill("unmatched");

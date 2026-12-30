@@ -4,7 +4,9 @@ import { changes, listRefs } from "../integrations/github.js";
 import { blindPlan, blindGoal } from "../domain/blind.js";
 import { scriptRecipe } from "../domain/script-recipe.js";
 import { scriptPlan } from "../domain/script-plan.js";
+import { feedbackDraft } from "../agents/feedback.js";
 export const planningRoutes = {
+  "/feedback": feedbackDraft,
   "/github": listRefs,
   async "/generate"({ state, base, sessions, save, agent }, d) {
     const demo = !!d.demo;
@@ -53,6 +55,7 @@ export const planningRoutes = {
     const goal = [
       ...diffs.map((p) => p.title),
       short(d.scope),
+      d.feedback?.steps || "",
       String(d.dataPlan || "").slice(0, 1000),
       String(d.goal).slice(0, 1500),
     ].join(" ");
@@ -114,6 +117,7 @@ export const planningRoutes = {
             demo,
             diffs,
             supplement: d.supplement,
+            feedback: d.feedback,
             dataPlan: String(d.dataPlan || "").slice(0, 1000),
             caseLimit: d.caseLimit,
             scope: short(d.scope),

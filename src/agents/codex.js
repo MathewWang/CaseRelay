@@ -13,10 +13,11 @@ export async function connection() {
     return { ok: false, version: "请在终端运行 codex login 后重新检测" };
   }
 }
-export async function invoke(a, prompt, schema) {
+export async function invoke(a, prompt, schema, image) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "relay-plan-"));
   try {
     fs.writeFileSync(tmp + "/schema", JSON.stringify(schema));
+    if (image) fs.writeFileSync(tmp + "/feedback.jpg", image, { mode: 0o600 });
     const args = [
       "exec",
       "--ephemeral",
@@ -31,6 +32,7 @@ export async function invoke(a, prompt, schema) {
       "-c",
       'model_reasoning_effort="low"',
       ...(a.model ? ["--model", a.model] : []),
+      ...(image ? ["--image", tmp + "/feedback.jpg"] : []),
       "--output-schema",
       tmp + "/schema",
       "-o",
