@@ -21,6 +21,11 @@ export const planningRoutes = {
     const use = demo ? [] : sessions.sessionInfo();
     const versions = demo ? {} : sessions.revisions();
     const diffs = demo || blind ? [] : await changes(env.repo, d.prs);
+    if (d.originalSha)
+      assert(
+        diffs[0]?.sha === d.originalSha,
+        "PR 已更新，请从原任务重新生成，避免合并不同版本的结果",
+      );
     const goal = [
       ...diffs.map((p) => p.title),
       short(d.scope),
@@ -42,6 +47,7 @@ export const planningRoutes = {
     );
     const path = manual.length ? manual : d.rediscover ? [] : remembered;
     const outline = await sessions.inspect(urls, demo, use, {
+      filters: !!d.caseLimit,
       goal: blind ? "" : goal,
       blind,
       path,
@@ -82,6 +88,7 @@ export const planningRoutes = {
           {
             demo,
             diffs,
+            supplement: d.supplement,
             caseLimit: d.caseLimit,
             scope: short(d.scope),
             goal: String(d.goal).slice(0, 1500),

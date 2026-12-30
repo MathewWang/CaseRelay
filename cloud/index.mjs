@@ -1,3 +1,4 @@
+import { finalItem, unresolved, summarize, settle } from "./followup.mjs";
 import {
   DynamoDBClient,
   TransactWriteItemsCommand,
@@ -44,7 +45,7 @@ function record(pk, sk, value, previous) {
   }
   return item;
 }
-async function put(pk, sk, value, previous) {
+async function put(pk, sk, value, previous, parentChange) {
   const item = record(pk, sk, value, previous);
   if (pk === "tasks") {
     const Key = key("queue/" + value.device, sk);
@@ -66,6 +67,24 @@ async function put(pk, sk, value, previous) {
         }
       : { Delete: { TableName, Key } };
     const TransactItems = [{ Put: item }, queue];
+    if (
+      value.parentId &&
+      ["cancelled", "blocked", "partial", "passed", "failed"].includes(
+        value.status,
+      )
+    ) {
+      const parent = await get("tasks", value.parentId);
+      parentChange = { old: parent, next: settle(parent, value) };
+    }
+    if (parentChange)
+      TransactItems.push({
+        Put: record(
+          "tasks",
+          parentChange.old.id,
+          parentChange.next,
+          parentChange.old,
+        ),
+      });
     // Publish the reference only with a complete, reviewable plan for this revision.
     if (value.status === "review" && value.routineId && !value.sourceId) {
       const partition = "routines/" + value.owner;
@@ -138,9 +157,13 @@ async function team(user, name, b) {
         tasks: (await list("tasks", b.batch ? 10000 : 100, false, b.batch)).map(
           ({ report, ...task }) => ({
             ...task,
-            ...(task.status === "partial"
+            ...(!task.parentId &&
+            ["partial", "failed", "blocked"].includes(task.status)
               ? {
-                  progress: `已通过 ${report?.cases?.filter((c) => c.status === "passed").length || 0} 条 · 待补充 ${report?.pending?.length || 0} 项`,
+                  remaining: unresolved({ report }),
+                  ...(task.status === "partial"
+                    ? { progress: summarize({ ...task, report }).progress }
+                    : {}),
                 }
               : {}),
           }),
@@ -180,14 +203,106 @@ async function team(user, name, b) {
       );
       return {};
     }
+    case "supplement":
+    case "skipPending":
+    case "finish": {
+      const old = await get("tasks", b.id);
+      check(
+        old &&
+          old.owner === user &&
+          !old.parentId &&
+          ["partial", "failed", "blocked"].includes(old.status),
+        "当前任务不可补测",
+      );
+      const next = structuredClone(old);
+      next.report ??= {};
+      const items = (next.report.pending ??= []);
+      const item = items[b.index];
+      const note = short(b.note);
+      if (b.action === "finish") {
+        check(!items.some((i) => i.active), "请先完成或取消正在进行的补测");
+        check(note, "请填写结束原因");
+        for (const i of items)
+          if (!finalItem(i)) Object.assign(i, { result: "skipped", note });
+        next.finishNote = note;
+      } else {
+        check(
+          Number.isInteger(b.index) && item && !item.active && !finalItem(item),
+          "此项已处理，请刷新",
+        );
+        if (b.action === "supplement") {
+          const d = await get("devices", old.device);
+          const target = (d?.projects || [d]).find(
+            (p) => p && p.projectId === old.projectId,
+          );
+          check(
+            d?.owner === user &&
+              target &&
+              old.sites.every((s) => target.sites.includes(s)),
+            "原设备已解绑，请重新关联或跳过该项",
+          );
+          const { device, project, projectId, pr, sites } = old;
+          const id = Date.now() + "-" + randomUUID();
+          const task = {
+            id,
+            parentId: old.id,
+            readOnlyBlind: !old.pr && !old.routineId,
+            itemIndex: b.index,
+            created: Date.now(),
+            owner: user,
+            name,
+            device,
+            project,
+            projectId,
+            pr,
+            sites:
+              !old.pr &&
+              !old.routineId &&
+              old.sites.includes(item.name?.split(" · ")[0])
+                ? [item.name.split(" · ")[0]]
+                : sites,
+            title: "补测 · " + short(item.name),
+            goal:
+              short(item.name) +
+              "。预期 " +
+              short(item.expected) +
+              "。缺少 " +
+              short(item.needs) +
+              "。补充 " +
+              (note || "从当前页面查找可用条件"),
+            originalSha: old.report?.changes?.[0]?.sha,
+            status: "queued",
+          };
+          Object.assign(item, {
+            childId: id,
+            active: true,
+            result: "queued",
+            note,
+          });
+          await put("tasks", id, task, undefined, { old, next });
+          return task;
+        }
+        check(note, "请填写跳过原因");
+        Object.assign(item, { result: "skipped", note });
+      }
+      const updated = summarize(next);
+      await put("tasks", old.id, updated, old);
+      return updated;
+    }
     case "replay": {
       const old = await get("tasks", b.id);
       check(
         old &&
           old.owner === user &&
-          ["passed", "partial", "failed", "blocked", "cancelled"].includes(
-            old.status,
-          ) &&
+          !old.parentId &&
+          [
+            "passed",
+            "partial",
+            "failed",
+            "blocked",
+            "cancelled",
+            "completed",
+          ].includes(old.status) &&
           old.report?.steps?.length,
         "原任务没有可重跑的步骤",
       );

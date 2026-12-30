@@ -295,13 +295,18 @@ export function attachWorker(
           "planning",
           task.sourceId ? "正在读取原用例" : "正在读取页面并生成方案",
         );
-      const blind = !task.pr && !task.routineId;
+      const blind =
+        !task.pr &&
+        !task.routineId &&
+        (!task.parentId || task.readOnlyBlind === true);
       const goal =
         task.goal ||
         (blind
           ? "检查主要标题和刷新后可见性"
           : "按 PR 变更检查相关流程及边界条件");
-      const scope = task.routineTitle || (blind ? "盲测回归" : "#" + task.pr);
+      const scope =
+        task.routineTitle ||
+        (task.parentId ? task.title : blind ? "盲测回归" : "#" + task.pr);
       let proposal;
       try {
         if (task.sourceId) {
@@ -324,7 +329,9 @@ export function attachWorker(
             scope,
             blind,
             prs: task.pr ? [task.pr] : [],
-            caseLimit: task.batch ? 1 : 2,
+            caseLimit: task.batch || task.parentId ? 1 : 2,
+            supplement: !!task.parentId,
+            originalSha: task.originalSha,
           });
       } catch (e) {
         await update("blocked", e.message.slice(0, 160));

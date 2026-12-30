@@ -30,7 +30,7 @@ const key = "infra/" + randomUUID() + ".zip";
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "caserelay-build-"));
 const file = dir + "/bundle.zip";
 try {
-  execFileSync("zip", ["-qj", file, "cloud/index.mjs"]);
+  execFileSync("zip", ["-qj", file, "cloud/index.mjs", "cloud/followup.mjs"]);
   aws("s3", "cp", file, "s3://" + Bucket + "/" + key);
   aws(
     "cloudformation",

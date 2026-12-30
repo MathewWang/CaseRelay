@@ -48,6 +48,10 @@ export type Task = {
   projectId?: string;
   created: number;
   goal: string;
+  parentId?: string;
+  finishNote?: string;
+  hasIssues?: boolean;
+  remaining?: number;
   routineId?: string;
   sourceId?: string;
   refresh?: boolean;
@@ -71,7 +75,15 @@ export type Task = {
       reason?: string;
     }[];
     changes?: { number: number; title: string; sha: string }[];
-    pending?: { name: string; needs: string }[];
+    pending?: {
+      name: string;
+      needs: string;
+      expected?: string;
+      result?: string;
+      childId?: string;
+      active?: boolean;
+      note?: string;
+    }[];
     images?: number[];
     imageError?: boolean;
   };

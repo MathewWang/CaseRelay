@@ -1,3 +1,4 @@
+import { filterOptions } from "./filter-options.js";
 import { assert as ensure } from "../domain/validation.js";
 import { chromium } from "playwright-core";
 import { explore } from "../browser/navigation.js";
@@ -349,6 +350,15 @@ export function createSessions(vault, env = {}) {
             }),
             !!options.blind,
           );
+          if (
+            options.filters &&
+            !demo &&
+            !options.blind &&
+            !loginGate(outline[site].text)
+          ) {
+            outline[site].filterOptions = await filterOptions(p);
+            await check(p);
+          }
           if (navigation) await check(p);
           if (navigation) outline[site].navigation = navigation;
         }),

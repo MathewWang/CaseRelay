@@ -32,6 +32,7 @@ import {
 } from "./client";
 import { usePullDays, type Pull } from "./pr-days";
 import RoutineShelf from "./RoutineShelf.vue";
+import FollowUp from "./FollowUp.vue";
 import RoutineManager from "./RoutineManager.vue";
 import BatchReview from "./BatchReview.vue";
 import ProjectSetup from "./ProjectSetup.vue";
@@ -157,17 +158,27 @@ const labels: Record<string, string> = {
   running: "执行中",
   passed: "已通过",
   failed: "有失败",
-  partial: "部分已测 · 待补充",
+  completed: "已完成",
+  partial: "待补充",
   cancelled: "已取消",
   blocked: "已阻塞",
 };
+const intervention = computed(() =>
+  board.value.tasks.filter(
+    (t) =>
+      t.owner === board.value.user &&
+      !t.parentId &&
+      (t.remaining || t.status === "blocked"),
+  ),
+);
 const ongoing = ["queued", "planning", "approved", "running"];
 const stats = computed(() => [
   board.value.tasks.length,
   board.value.tasks.filter((t) => ongoing.includes(t.status)).length,
   board.value.tasks.filter((t) => t.status === "review").length,
-  board.value.tasks.filter((t) => ["blocked", "failed"].includes(t.status))
-    .length,
+  board.value.tasks.filter(
+    (t) => t.hasIssues || ["blocked", "failed"].includes(t.status),
+  ).length,
 ]);
 const live = (d: Device) => Date.now() - d.seen < 100000;
 watch(selected, () => {
@@ -386,8 +397,12 @@ async function revise(t: Task) {
   goal.value = t.goal;
 }
 function progressText(t: Task) {
+  if (t.parentId && ["partial", "blocked", "cancelled"].includes(t.status))
+    return (t.progress || "补测未完成") + "。请返回原任务补充条件或跳过。";
   if (t.status === "partial")
-    return `已执行的 ${t.report?.cases?.filter((c) => c.status === "passed").length} 条用例均通过。另有 ${t.report?.pending?.length} 项缺少条件，未执行。重跑原用例只检查已执行的部分，如需扩大覆盖，请补充条件并重新生成。`;
+    return t.progress?.includes("待补充")
+      ? t.progress
+      : "已有用例已通过，请逐项补测或跳过。";
   const validation = t.report?.pending?.find((p) => p.name === "检查执行步骤");
   if (t.status === "blocked" && validation)
     return (
@@ -457,6 +472,14 @@ async function create() {
   await wake();
   batch.value = "";
   await show(task);
+}
+async function openRelated(id: string) {
+  await show(await team<Task>("detail", { id }));
+}
+async function resolvePending(action: string, index: number, note: string) {
+  const t = await team<Task>(action, { id: current.value!.id, index, note });
+  await show(t);
+  if (action === "supplement") await wake();
 }
 async function show(t: Task) {
   current.value = t;
@@ -596,6 +619,33 @@ async function readPR() {
           @show="(t) => run(() => show(t))"
           @manage="drawer = 'routines'"
         />
+        <div
+          v-if="intervention.length"
+          class="hint row between"
+          style="flex-wrap: wrap"
+        >
+          <b>需要你处理 · {{ intervention.length }} 个任务</b>
+          <select
+            aria-label="查看待处理任务"
+            value=""
+            @change="
+              (event) => {
+                const el = event.target as HTMLSelectElement;
+                const id = el.value;
+                el.value = '';
+                if (id) run(() => openRelated(id));
+              }
+            "
+          >
+            <option value="">选择任务查看缺少的条件</option>
+            <option v-for="t in intervention" :key="t.id" :value="t.id">
+              {{ t.title }} · {{ stamp(t.created) }}
+            </option>
+          </select>
+          <button @click="run(() => openRelated(intervention[0].id))">
+            去处理
+          </button>
+        </div>
         <div class="stats">
           <div
             v-for="(title, n) in ['全部任务', '处理中', '待确认', '失败或阻塞']"
@@ -664,7 +714,9 @@ async function readPR() {
                   </td>
                   <td>
                     <span class="tag" :class="t.status">{{
-                      labels[t.status]
+                      t.parentId && t.status === "partial"
+                        ? "返回原任务处理"
+                        : labels[t.status]
                     }}</span>
                   </td>
                   <td>{{ t.name }}</td>
@@ -1066,18 +1118,16 @@ npm start</pre>
                   #{{ c.number }} {{ c.title }} · {{ c.sha.slice(0, 8) }} ·
                   部署版本未核实
                 </p>
-                <details
-                  v-if="current.report?.pending?.length"
+                <FollowUp
                   :key="current.id"
-                  :open="['blocked', 'partial'].includes(current.status)"
-                >
-                  <summary>
-                    待补充 {{ current.report.pending.length }} 项 · 本次不执行
-                  </summary>
-                  <p v-for="(c, i) in current.report.pending" :key="i">
-                    <b>{{ c.name }}</b> · {{ c.needs }}
-                  </p>
-                </details>
+                  :task="current"
+                  :owner="current.owner === board.user"
+                  @open="(id) => run(() => openRelated(id))"
+                  @resolve="
+                    (action, index, note) =>
+                      run(() => resolvePending(action, index, note))
+                  "
+                />
                 <h3 v-if="current.status === 'review'">
                   可执行步骤（{{ current.report?.steps?.length }}）
                 </h3>
@@ -1128,6 +1178,7 @@ npm start</pre>
                 ><button
                   v-if="
                     ![
+                      'completed',
                       'partial',
                       'passed',
                       'failed',
@@ -1142,7 +1193,9 @@ npm start</pre>
                 <template v-if="current.owner === board.user"
                   ><button
                     v-if="
+                      !current.parentId &&
                       [
+                        'completed',
                         'partial',
                         'passed',
                         'failed',
@@ -1157,7 +1210,9 @@ npm start</pre>
                     重跑原用例</button
                   ><button
                     v-if="
+                      !current.parentId &&
                       [
+                        'completed',
                         'partial',
                         'passed',
                         'failed',
