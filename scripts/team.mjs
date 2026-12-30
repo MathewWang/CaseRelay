@@ -42,7 +42,7 @@ try {
     "cloud/index.mjs",
     "cloud/followup.mjs",
     "cloud/review.mjs",
-    ...["test-data", "blind", "plan", "validation", "cases"].map(
+    ...["discovery", "test-data", "blind", "plan", "validation", "cases"].map(
       (n) => "src/domain/" + n + ".js",
     ),
   ]);

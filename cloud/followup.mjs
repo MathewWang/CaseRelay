@@ -43,3 +43,71 @@ export function settle(parent, child) {
       : child.progress;
   return summarize(next);
 }
+
+// Keep authoring work on the routine card. Older executed tasks can lack planRef.
+export function isRoutinePlan(t) {
+  return !!(
+    t.routineId &&
+    !t.sourceId &&
+    !t.planRef &&
+    ([
+      "queued",
+      "planning",
+      "review",
+      "confirmed",
+      "cancelled",
+      "archived",
+    ].includes(t.status) ||
+      (t.status === "blocked" && !t.report?.cases?.length))
+  );
+}
+export function taskFilter(user, plans) {
+  const seen = new Set();
+  return (t) => {
+    if (t.parentId) return false;
+    if (!isRoutinePlan(t)) return true;
+    if (
+      t.owner === user &&
+      !seen.has(t.routineId) &&
+      !["archived", "cancelled"].includes(t.status)
+    ) {
+      seen.add(t.routineId);
+      const {
+        id,
+        routineId,
+        revision,
+        device,
+        projectId,
+        sites,
+        status,
+        title,
+        created,
+        owner,
+      } = t;
+      plans.push({
+        id,
+        routineId,
+        revision,
+        device,
+        projectId,
+        sites,
+        status,
+        title,
+        created,
+        owner,
+      });
+    }
+    return false;
+  };
+}
+export function followUpStatus(report) {
+  const active = (report?.pending || []).filter((i) => i.active);
+  return [
+    "review",
+    "confirmed",
+    "running",
+    "approved",
+    "planning",
+    "queued",
+  ].find((status) => active.some((i) => i.result === status));
+}

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { scriptRecipe } from "../../../src/domain/script-recipe.js";
+import { discoveryItem } from "../../../src/domain/discovery.js";
 import SkipDialog from "./SkipDialog.vue";
 import type { Task } from "./client";
 const props = defineProps<{ task: Task; owner: boolean }>();
@@ -24,6 +25,14 @@ const canAct = computed(
     !props.task.parentId &&
     ["partial", "blocked", "failed"].includes(props.task.status),
 );
+const activity: Record<string, string> = {
+  queued: "补测排队中",
+  planning: "正在生成补测用例",
+  review: "补测用例待确认",
+  confirmed: "补测待开始",
+  approved: "补测等待执行",
+  running: "补测执行中",
+};
 const outcomes: Record<string, string> = {
   passed: "补测通过",
   failed: "补测失败",
@@ -75,15 +84,39 @@ function confirmSkip(note: string) {
     <article v-for="(item, i) in items" :key="i">
       <b>{{ item.name }}</b>
       <p v-if="item.expected"><span>要验证什么</span>{{ item.expected }}</p>
-      <p v-if="item.needs && !final(item.result)" class="needs">
+      <p
+        v-if="
+          item.needs &&
+          !final(item.result) &&
+          !item.active &&
+          !discoveryItem(task, item)
+        "
+        class="needs"
+      >
         <span>还缺什么</span>{{ item.needs }}
       </p>
       <strong v-if="item.result">{{
-        item.active ? "已创建补测，请查看进度" : outcomes[item.result]
+        item.active
+          ? activity[item.result] || "补测进行中"
+          : outcomes[item.result]
       }}</strong>
-      <p v-if="item.note">{{ item.note }}</p>
+      <p
+        v-if="
+          item.note && !(item.result === 'blocked' && discoveryItem(task, item))
+        "
+      >
+        {{ item.note }}
+      </p>
       <button v-if="item.childId" @click="emit('open', item.childId)">
-        {{ item.active ? "查看补测进度" : "查看上次补测" }}
+        {{
+          item.active
+            ? item.result === "review"
+              ? "查看并确认补测用例"
+              : item.result === "confirmed"
+                ? "查看并开始补测"
+                : "查看补测进度"
+            : "查看上次补测"
+        }}
       </button>
       <template v-if="canAct && !item.active && !final(item.result)">
         <template v-if="task.dataPlan === scriptRecipe">
@@ -91,6 +124,21 @@ function confirmSkip(note: string) {
             分阶段剧本流程无法单独补跑这一项。可点击「跳过此项」，在原因中记录人工核验结果或暂时无法验证的原因。
           </p>
           <button @click="selected = i">跳过此项</button>
+        </template>
+        <template v-else-if="discoveryItem(task, item) && editing !== i">
+          <p>
+            无需提供角色名。补测会等待列表加载，打开一张角色卡片，核对详情链接、标题和简介。
+          </p>
+          <div class="row">
+            <button
+              class="primary"
+              @click="emit('resolve', 'supplement', i, '')"
+            >
+              生成角色补测用例
+            </button>
+            <button @click="editing = i">指定其他路径</button>
+            <button @click="selected = i">跳过此项</button>
+          </div>
         </template>
         <template v-else>
           <p

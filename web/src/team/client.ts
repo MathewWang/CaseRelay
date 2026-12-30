@@ -82,6 +82,7 @@ export type Task = {
   dataPlan?: string;
   goal: string;
   parentId?: string;
+  followUp?: string;
   finishNote?: string;
   hasIssues?: boolean;
   remaining?: number;
@@ -124,6 +125,7 @@ export type Task = {
   };
 };
 export type Board = {
+  routinePlans?: Task[];
   archived?: Pick<Task, "device" | "project" | "projectId">[];
   routines?: Routine[];
   name: string;

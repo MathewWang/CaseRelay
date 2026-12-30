@@ -1,3 +1,4 @@
+import { discoveryItem } from "../src/domain/discovery.js";
 import {
   appendScenario,
   confirmPlan,
@@ -5,7 +6,14 @@ import {
   pinRoutine,
   runnerWork,
 } from "./review.mjs";
-import { finalItem, unresolved, summarize, settle } from "./followup.mjs";
+import {
+  taskFilter,
+  followUpStatus,
+  finalItem,
+  unresolved,
+  summarize,
+  settle,
+} from "./followup.mjs";
 import {
   DynamoDBClient,
   TransactWriteItemsCommand,
@@ -83,6 +91,14 @@ async function put(pk, sk, value, previous, parentChange, routineChange) {
       const parent = await get("tasks", value.parentId);
       parentChange = { old: parent, next: settle(parent, value) };
     }
+    if (value.parentId && !parentChange && previous?.status !== value.status) {
+      const parent = await get("tasks", value.parentId);
+      const next = structuredClone(parent);
+      const item = next.report.pending[value.itemIndex];
+      check(item?.active && item.childId === value.id, "补测记录已变更");
+      item.result = value.status;
+      parentChange = { old: parent, next };
+    }
     if (parentChange)
       TransactItems.push({
         Put: record(
@@ -148,7 +164,14 @@ async function put(pk, sk, value, previous, parentChange, routineChange) {
   } else await db.send(new PutItemCommand(item));
 }
 const projectKey = (t) => t.device + "/" + (t.projectId || "default");
-async function list(pk, limit = 100, oldest = false, prefix = "", scope = "") {
+async function list(
+  pk,
+  limit = 100,
+  oldest = false,
+  prefix = "",
+  scope = "",
+  include = () => true,
+) {
   const result = [];
   let cursor;
   do {
@@ -170,7 +193,8 @@ async function list(pk, limit = 100, oldest = false, prefix = "", scope = "") {
     );
     for (const item of page.Items) {
       const row = decode(item);
-      if (!scope || projectKey(row) === scope) result.push(row);
+      if ((!scope || projectKey(row) === scope) && include(row))
+        result.push(row);
       if (result.length === limit) break;
     }
     cursor = page.LastEvaluatedKey;
@@ -200,11 +224,19 @@ async function team(user, name, b) {
       check(!b.batch || /^\d{13}-[a-f0-9]{24}$/.test(b.batch));
       const scope = b.scope || "";
       check(typeof scope === "string" && scope.length <= 200);
+      const routinePlans = [];
       const [templates, devices, archived, tasks] = await Promise.all([
         list(routines, 10000),
         list("devices", 10000),
         list("archivedProjects", 10000),
-        list("tasks", b.batch ? 10000 : 100, false, b.batch, scope),
+        list(
+          "tasks",
+          b.batch ? 10000 : 100,
+          false,
+          b.batch,
+          scope,
+          taskFilter(user, routinePlans),
+        ),
       ]);
       return {
         archived,
@@ -212,6 +244,7 @@ async function team(user, name, b) {
         name,
         routines: templates.filter((r) => !scope || projectKey(r) === scope),
         devices: devices.map(publicDevice),
+        routinePlans,
         tasks: tasks.map(
           ({
             report,
@@ -222,6 +255,7 @@ async function team(user, name, b) {
             ...task
           }) => ({
             ...task,
+            followUp: followUpStatus(report),
             ...(!task.parentId &&
             ["partial", "failed", "blocked"].includes(task.status)
               ? {
@@ -321,6 +355,7 @@ async function team(user, name, b) {
           const task = {
             id,
             parentId: old.id,
+            discovery: !note && discoveryItem(old, item),
             dataPlan: old.dataPlan,
             readOnlyBlind:
               old.readOnlyBlind || (!old.pr && !old.routineId && !old.dataPlan),

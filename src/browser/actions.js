@@ -1,3 +1,4 @@
+import { discoveryStep } from "./discovery.js";
 import {
   dataContext,
   guardedClick,
@@ -34,6 +35,7 @@ export async function perform(page, c, url, state = dataContext()) {
     new URL(page.url()).origin === new URL(url).origin,
     "页面已离开测试站点",
   );
+  if (await discoveryStep(page, c, state)) return;
   if (action === "menu") return visitMenu(page, target);
   if (action === "click") {
     if (state && (await guardedClick(page, c, state))) return;

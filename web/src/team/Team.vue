@@ -45,6 +45,10 @@ const user = ref(""),
   ready = ref(false),
   busy = ref(false);
 const board = ref<Board>({ name: "", user: "", devices: [], tasks: [] });
+const activity = computed(() => [
+  ...(board.value.routinePlans || []),
+  ...board.value.tasks,
+]);
 const mine = computed(() =>
   board.value.devices.filter((d) => d.owner === board.value.user),
 );
@@ -139,7 +143,7 @@ watch(local, (p) => {
 });
 function projectStatus(d: Device, projectId?: string) {
   if (projectKey(d.id, projectId) !== selected.value) return "已关联";
-  const tasks = board.value.tasks.filter(
+  const tasks = activity.value.filter(
     (t) => t.device === d.id && (t.projectId || d.projectId) === projectId,
   );
   const pending = tasks.filter((t) =>
@@ -362,7 +366,12 @@ onMounted(async () => {
   });
   timer = window.setInterval(async () => {
     if (!signedIn.value || document.hidden || busy.value || polling) return;
-    const active = board.value.tasks.some((t) => ongoing.includes(t.status));
+    const active =
+      activity.value.some((t) => ongoing.includes(t.status) || !!t.followUp) ||
+      (drawer.value === "detail" &&
+        !!current.value &&
+        (ongoing.includes(current.value.status) ||
+          current.value.report?.pending?.some((i) => i.active)));
     if (!active && Date.now() - lastPoll < 45000) return;
     lastPoll = Date.now();
     polling = true;
@@ -604,8 +613,12 @@ async function openRelated(id: string) {
 }
 async function resolvePending(action: string, index: number, note: string) {
   const t = await team<Task>(action, { id: current.value!.id, index, note });
+  if (action === "supplement") {
+    await wake();
+    await refresh();
+    return;
+  }
   await show(t);
-  if (action === "supplement") await wake();
 }
 async function show(t: Task) {
   edited.value = undefined;
@@ -768,7 +781,9 @@ async function readPR() {
                         : "批量确认"
                       : drawer === "routines"
                         ? "固定任务"
-                        : "任务详情"
+                        : current?.parentId
+                          ? "补测详情"
+                          : "任务详情"
               }}
             </h2>
             <button class="ghost" @click="drawer = ''"><X :size="18" /></button>
@@ -782,7 +797,7 @@ async function readPR() {
             :initial="selected"
             :create="newRoutine"
             @changed="run(refresh)"
-            :tasks="board.tasks"
+            :tasks="activity"
             @trigger="(action, id) => run(() => triggerRoutine(action, id))"
             @bind="drawer = 'bind'"
           />

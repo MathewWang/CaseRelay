@@ -41,3 +41,35 @@ test("closing tasks cannot turn failures or environmental blocks into passes", (
   next.report.pending[1].result = "skipped";
   assert.match(summarize(next).progress, /失败 1 条/);
 });
+
+import { taskFilter, followUpStatus } from "../../cloud/followup.mjs";
+test("only test tasks count toward the dashboard limit; plans stay on the shelf", () => {
+  const plans = [],
+    r = { owner: "me", routineId: "r" };
+  const rows = [
+    { parentId: "main", status: "blocked" },
+    { ...r, status: "review", id: "draft" },
+    { ...r, status: "archived" },
+    { ...r, status: "confirmed", owner: "other" },
+    { ...r, status: "blocked", planRef: "r", id: "execution" },
+    { id: "main", status: "partial" },
+    { id: "normal", status: "review" },
+  ];
+  assert.deepEqual(
+    rows.filter(taskFilter("me", plans)).map((t) => t.id),
+    ["execution", "main", "normal"],
+  );
+  assert.deepEqual(
+    plans.map((t) => t.id),
+    ["draft"],
+  );
+  assert.equal(
+    followUpStatus({
+      pending: [
+        { active: true, result: "review" },
+        { active: false, result: "blocked" },
+      ],
+    }),
+    "review",
+  );
+});

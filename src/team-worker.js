@@ -386,6 +386,7 @@ export function attachWorker(
             prs: task.pr ? [task.pr] : [],
             caseLimit: task.batch || task.parentId ? 1 : 2,
             supplement: !!task.parentId,
+            discovery: task.discovery,
             originalSha: task.originalSha,
           });
         if (task.scenarios?.length)
@@ -420,6 +421,7 @@ export function attachWorker(
               .join("、") +
             "，再重新生成"
           : proposal.planError ||
+            (task.parentId && summary?.slice(0, 160)) ||
             "暂无可执行用例，请根据待补充项调整测试目标或数据";
         await update("blocked", reason, report);
         return;

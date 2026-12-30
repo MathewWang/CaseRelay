@@ -1,3 +1,4 @@
+import { waitForCards } from "./discovery.js";
 import { filterOptions } from "./filter-options.js";
 import { assert as ensure } from "../domain/validation.js";
 import { chromium } from "playwright-core";
@@ -300,6 +301,20 @@ export function createSessions(vault, env = {}) {
           await p.locator("body").filter({ hasText: /\S/ }).waitFor();
           await p.waitForTimeout(600);
           await check(p, response);
+          if (
+            site === "web" &&
+            !demo &&
+            !options.blind &&
+            /发现页|角色列表|首页.*feed/i.test(options.goal || "") &&
+            (await p
+              .locator(
+                '[aria-label="Filter characters"],main a[href^="/characters/"]',
+              )
+              .count())
+          ) {
+            await waitForCards(p).catch(() => {});
+            await check(p);
+          }
           let navigation;
           if (
             site === "admin" &&

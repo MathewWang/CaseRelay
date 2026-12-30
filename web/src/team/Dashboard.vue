@@ -49,13 +49,15 @@ const filters = [
     title: "处理中",
     short: "处理中",
     icon: RefreshCw,
-    test: (t: Task) => props.ongoing.includes(t.status),
+    test: (t: Task) =>
+      props.ongoing.includes(t.status) ||
+      props.ongoing.includes(t.followUp || ""),
   },
   {
     title: "待确认",
     short: "待确认",
     icon: Eye,
-    test: (t: Task) => t.status === "review",
+    test: (t: Task) => t.status === "review" || t.followUp === "review",
   },
   {
     title: "失败或阻塞",
@@ -71,7 +73,10 @@ const filters = [
       (t.remaining || t.status === "blocked"),
   },
   { short: "已阻塞", test: (t: Task) => t.status === "blocked" },
-  { short: "已确认", test: (t: Task) => t.status === "confirmed" },
+  {
+    short: "已确认",
+    test: (t: Task) => t.status === "confirmed" || t.followUp === "confirmed",
+  },
 ];
 const selected = ref(0);
 const counts = computed(() =>
@@ -168,7 +173,11 @@ function title(t: Task) {
     <RoutineShelf
       v-if="!batch"
       :items="board.routines || []"
-      :tasks="board.tasks"
+      :tasks="
+        [...(board.routinePlans || []), ...board.tasks].sort(
+          (a, b) => b.created - a.created,
+        )
+      "
       :labels="labels"
       :busy="busy"
       @manage="(create) => $emit('manage', create)"
@@ -267,14 +276,15 @@ function title(t: Task) {
                   查看同批 {{ t.total }} 个 PR
                 </button>
               </div>
-              <small>{{ t.progress || t.sites.join(" / ") }}</small>
+              <small
+                ><b v-if="t.followUp">补测{{ labels[t.followUp] }} · </b
+                >{{ t.progress || t.sites.join(" / ") }}</small
+              >
             </td>
             <td>
               <span class="pill" :class="t.status">{{
                 t.status === "partial"
-                  ? t.parentId
-                    ? "返回原任务处理"
-                    : "部分已测 · 待补充"
+                  ? "部分已测 · 待补充"
                   : labels[t.status] || t.status
               }}</span>
             </td>

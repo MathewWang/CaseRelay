@@ -1,3 +1,4 @@
+import { discoveryPlan, isDiscoveryCheck } from "../browser/discovery.js";
 import { assert, short, selectedEnv, addresses } from "../domain/validation.js";
 import { loginGate } from "../browser/sessions.js";
 import { changes, listRefs } from "../integrations/github.js";
@@ -24,6 +25,18 @@ export const planningRoutes = {
     if (!demo) assert(!sessions.locked, "会话无法解密，请在项目设置重新加载");
     const use = demo ? [] : sessions.sessionInfo();
     const versions = demo ? {} : sessions.revisions();
+    if (isDiscoveryCheck(d))
+      return {
+        steps: discoveryPlan(d.goal.split("。")[0]),
+        summary:
+          "等待发现页加载，打开一张有简介的角色卡片，核对详情地址、标题和简介。只浏览，不发消息或修改数据。",
+        pending: [],
+        blind: false,
+        env,
+        versions,
+        use,
+        changes: [],
+      };
     if (d.dataPlan === scriptRecipe) {
       assert(
         !blind && !demo && !d.prs?.length && !d.supplement,
