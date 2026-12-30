@@ -155,7 +155,13 @@ function time(ms: number) {
                       : 'cancelled'
                 "
                 >{{
-                  r.draftId ? "待确认" : r.confirmedId ? "已确认" : "未生成"
+                  r.draftId
+                    ? "待确认"
+                    : r.confirmedId
+                      ? "已确认"
+                      : r.reuseId
+                        ? "可复用"
+                        : "未生成"
                 }}</span
               >
               <span class="projectName" :title="r.project">{{
@@ -190,7 +196,11 @@ function time(ms: number) {
       </button>
     </div>
     <p v-if="query && !results.length">没有匹配的固定任务</p>
-    <button v-if="!items.length" class="emptyShelf" @click="$emit('manage', true)">
+    <button
+      v-if="!items.length"
+      class="emptyShelf"
+      @click="$emit('manage', true)"
+    >
       <Plus :size="16" />固定常用测试任务
     </button>
   </div>

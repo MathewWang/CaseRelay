@@ -171,6 +171,8 @@ onMounted(() => {
             r.sites.map((s) => (s === "admin" ? "运营后台" : "Web")).join(" + ")
           }}</small
         >
+        <p v-if="r.pr">关联 PR #{{ r.pr }}</p>
+        <p v-else-if="r.readOnlyBlind">只读盲测</p>
         <p>{{ r.goal }}</p>
         <p v-if="r.dataPlan">自建数据 · {{ r.dataPlan }}</p>
         <div class="row">

@@ -220,7 +220,7 @@ function title(t: Task) {
       <div v-if="!board.tasks.length" class="dashboard-empty">
         <Layers :size="30" />
         <h2>还没有共享任务</h2>
-        <p>关联项目后，选择 PR 或直接发起盲测回归。</p>
+        <p>关联项目后，选择 PR 或直接发起回归测试。</p>
         <button v-if="!readonly" @click="$emit('create')">
           开始第一次回归
         </button>

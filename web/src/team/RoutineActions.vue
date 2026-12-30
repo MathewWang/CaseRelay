@@ -42,7 +42,7 @@ const active = computed(() =>
       查看用例
     </button>
     <button
-      v-if="!active && (draft || routine.confirmedId)"
+      v-if="!active && (draft || routine.confirmedId || routine.reuseId)"
       :disabled="busy"
       @click="$emit('action', 'refresh', routine.id)"
       title="刷新用例"
@@ -89,12 +89,14 @@ const active = computed(() =>
     </button>
     <button
       v-else-if="!draft"
-      title="生成用例"
+      :title="routine.reuseId ? '复用原用例' : '生成用例'"
       class="start"
       :disabled="busy"
       @click="$emit('action', 'generate', routine.id)"
     >
-      <Sparkles v-if="compact" :size="17" /><span v-else>生成用例</span>
+      <Sparkles v-if="compact" :size="17" /><span v-else>{{
+        routine.reuseId ? "复用原用例" : "生成用例"
+      }}</span>
     </button>
   </div>
 </template>

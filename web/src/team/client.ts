@@ -39,6 +39,10 @@ export type CaseStep = {
   label?: string;
 };
 export type Routine = {
+  originId?: string;
+  reuseId?: string;
+  pr?: number;
+  readOnlyBlind?: boolean;
   revision?: string;
   confirmedId?: string;
   draftId?: string;

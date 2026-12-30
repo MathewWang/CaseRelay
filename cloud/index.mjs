@@ -1,4 +1,9 @@
-import { confirmPlan, matchesRoutine } from "./review.mjs";
+import {
+  confirmPlan,
+  matchesRoutine,
+  pinRoutine,
+  runnerWork,
+} from "./review.mjs";
 import { finalItem, unresolved, summarize, settle } from "./followup.mjs";
 import {
   DynamoDBClient,
@@ -303,7 +308,8 @@ async function team(user, name, b) {
             id,
             parentId: old.id,
             dataPlan: old.dataPlan,
-            readOnlyBlind: !old.pr && !old.routineId && !old.dataPlan,
+            readOnlyBlind:
+              old.readOnlyBlind || (!old.pr && !old.routineId && !old.dataPlan),
             itemIndex: b.index,
             created: Date.now(),
             owner: user,
@@ -400,11 +406,34 @@ async function team(user, name, b) {
         routineId,
         routineTitle,
         dataPlan: old.dataPlan,
+        readOnlyBlind: old.readOnlyBlind,
         sourceId: old.id,
         status: "queued",
       };
       await put("tasks", task.id, task);
       return task;
+    }
+    case "pinRoutine": {
+      const source = await get("tasks", b.id);
+      check(source?.owner === user && !source.parentId && !source.routineId);
+      const existing = await get(routines, "pin-" + source.id);
+      if (existing) return existing;
+      const device = await get("devices", source.device);
+      let item;
+      try {
+        item = pinRoutine(source, user, device, randomUUID());
+      } catch (e) {
+        check(false, e.message);
+      }
+      const putItem = record(routines, item.id, item);
+      putItem.ConditionExpression = "attribute_not_exists(pk)";
+      try {
+        await db.send(new PutItemCommand(putItem));
+      } catch (e) {
+        if (e.name !== "ConditionalCheckFailedException") throw e;
+        return get(routines, item.id);
+      }
+      return item;
     }
     case "triggerRoutine":
     case "saveRoutine":
@@ -423,6 +452,13 @@ async function team(user, name, b) {
         ? (d.projects || [d]).find((p) => p.projectId === b.projectId)
         : d;
       check(target, "该设备未关联此项目");
+      if (routine?.pr)
+        check(
+          target.repo === routine.repo &&
+            target.projectId === routine.projectId &&
+            d.id === routine.device,
+          "固定 PR 的仓库或项目已变更，请重新创建",
+        );
       const pr = Number(b.pr || 0);
       check(
         Number.isSafeInteger(pr) && pr >= 0 && (!pr || target.repo),
@@ -453,7 +489,15 @@ async function team(user, name, b) {
           (routine.dataPlan || "") === dataPlan &&
           JSON.stringify(sites) === JSON.stringify(routine.sites);
         const item = {
-          ...(same ? routine : { revision: randomUUID() }),
+          ...(same
+            ? routine
+            : {
+                revision: randomUUID(),
+                originId: routine?.originId,
+                pr: routine?.pr,
+                repo: routine?.repo,
+                readOnlyBlind: !!routine?.originId && !routine.pr && !dataPlan,
+              }),
           id,
           title,
           dataPlan,
@@ -486,6 +530,8 @@ async function team(user, name, b) {
         goal: short(b.goal),
         ...(trigger
           ? {
+              readOnlyBlind: routine.readOnlyBlind,
+              reuseId: refresh ? undefined : routine.reuseId,
               routineId: routine.id,
               routineTitle: routine.title,
               revision: routine.revision,
@@ -614,6 +660,7 @@ async function team(user, name, b) {
             confirmedId: task.id,
             draftId: undefined,
             sourceId: undefined,
+            reuseId: undefined,
             generated: next.confirmedAt,
           },
         };
@@ -676,7 +723,8 @@ async function team(user, name, b) {
               title: change.next.project + " · " + change.next.title,
               dataPlan: task.dataPlan,
               goal: task.goal,
-              pr: 0,
+              pr: task.pr || 0,
+              readOnlyBlind: task.readOnlyBlind,
               routineId: task.routineId,
               routineTitle: change.next.title,
               revision: task.revision,
@@ -792,8 +840,7 @@ async function runner(token, b) {
             (task.planRef && !b.separateStart)
           )
             return null;
-          const { report, ...rest } = task;
-          return rest;
+          return runnerWork(task);
         }),
       );
       return { tasks: work.filter(Boolean) };
@@ -805,8 +852,7 @@ async function runner(token, b) {
     if (!task) return {};
     const saved = await get("tasks", task.id);
     if (!saved || saved.planRef) return {};
-    const { report, ...work } = saved;
-    return { task: work };
+    return { task: runnerWork(saved) };
   }
   const task = await get("tasks", b.id);
   check(task && task.device === d.id);

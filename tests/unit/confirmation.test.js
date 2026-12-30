@@ -54,3 +54,60 @@ test("local runs cannot start before confirmation or start twice", () => {
   assert.equal(run.status, "queued");
   assert.throws(start);
 });
+
+import { pinRoutine, runnerWork } from "../../cloud/review.mjs";
+test("pinning is private, stable and separates the original from its new draft", () => {
+  const device = {
+    id: "d",
+    owner: "u",
+    projectId: "p",
+    project: "P",
+    repo: "org/repo",
+    sites: ["web"],
+  };
+  const source = {
+    id: "old",
+    device: "d",
+    owner: "u",
+    projectId: "p",
+    sites: ["web"],
+    status: "passed",
+    report: { steps: ["check"] },
+    confirmedAt: 10,
+  };
+  const r = pinRoutine(source, "u", device, "v");
+  assert.equal(r.readOnlyBlind, true);
+  assert.equal(r.id, pinRoutine(source, "u", device, "v2").id);
+  for (const field of ["confirmedAt", "confirmedId", "report", "status"])
+    assert.equal(r[field], undefined);
+  const draft = {
+    routineId: r.id,
+    id: "draft",
+    reuseId: r.reuseId,
+    readOnlyBlind: true,
+    status: "queued",
+  };
+  const work = runnerWork(draft);
+  assert.equal(work.sourceId, source.id);
+  assert.equal(work.routineId, undefined);
+  assert.equal(draft.routineId, r.id);
+  assert.equal(runnerWork({ ...draft, status: "approved" }).routineId, r.id);
+  const pr = pinRoutine(
+    { ...source, pr: 12, dataPlan: "create", report: {} },
+    "u",
+    device,
+    "v",
+  );
+  assert.equal(pr.pr, 12);
+  assert.equal(pr.repo, device.repo);
+  assert.equal(pr.dataPlan, "create");
+  assert.equal(pr.reuseId, undefined);
+  for (const patch of [
+    { owner: "other" },
+    { routineId: "r" },
+    { parentId: "p" },
+    { projectId: "other" },
+    { sites: ["admin"] },
+  ])
+    assert.throws(() => pinRoutine({ ...source, ...patch }, "u", device, "v"));
+});

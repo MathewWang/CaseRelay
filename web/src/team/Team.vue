@@ -2,6 +2,7 @@
 import { nextTick, computed, ref, onMounted, onUnmounted, watch } from "vue";
 import {
   Layers,
+  Pin,
   LogOut,
   Check,
   Users,
@@ -20,6 +21,7 @@ import {
   wake,
   attached,
   type Board,
+  type Routine,
   type CaseStep,
   type Device,
   type Task,
@@ -53,8 +55,9 @@ const selected = ref(""),
   pr = ref(""),
   goal = ref(""),
   dataPlan = ref(""),
+  prDataPlan = ref(""),
   custom = ref(false),
-  blind = ref(false),
+  regression = ref(false),
   sites = ref<string[]>([]);
 const {
   date,
@@ -190,7 +193,9 @@ watch(selected, () => {
   const d = device.value;
   sites.value = d?.sites.slice() || [];
   pr.value = "";
-  blind.value = !d?.repo;
+  regression.value = !d?.repo;
+  custom.value = false;
+  dataPlan.value = prDataPlan.value = "";
   reset();
   prMessage.value = "";
 });
@@ -434,13 +439,26 @@ function openTask() {
   date.value = "";
   requestId.value = undefined;
   goal.value = "";
-  dataPlan.value = "";
+  dataPlan.value = prDataPlan.value = "";
   custom.value = false;
   reset();
   prMessage.value = "";
   sites.value = device.value?.sites.slice() || [];
-  blind.value = !device.value?.repo;
+  regression.value = !device.value?.repo;
   drawer.value = "task";
+}
+const pinned = computed(() =>
+  board.value.routines?.find(
+    (r) => r.originId === current.value?.id && r.originId,
+  ),
+);
+async function pinTask(task: Task) {
+  const item = await team<Routine>("pinRoutine", { id: task.id });
+  board.value.routines = [
+    item,
+    ...(board.value.routines || []).filter((r) => r.id !== item.id),
+  ];
+  await refresh();
 }
 async function triggerRoutine(action: string, id: string) {
   if (action === "detail") return openRelated(id);
@@ -475,9 +493,10 @@ async function revise(t: Task) {
   openTask();
   sites.value = t.sites.filter((s) => match.sites.includes(s));
   pr.value = t.pr ? String(t.pr) : "";
-  blind.value = !t.pr;
+  regression.value = !t.pr;
   goal.value = t.goal;
-  dataPlan.value = t.dataPlan || "";
+  if (t.pr) prDataPlan.value = t.dataPlan || "";
+  else dataPlan.value = t.dataPlan || "";
   custom.value = !t.pr && !!t.dataPlan;
 }
 function progressText(t: Task) {
@@ -498,11 +517,15 @@ function progressText(t: Task) {
   return t.progress || "已加入云端队列，等待本机领取。";
 }
 async function create() {
-  const instructions =
-    blind.value && !custom.value ? "" : dataPlan.value.trim();
-  if (custom.value && !instructions) throw Error("请填写测试数据构造说明");
+  const instructions = regression.value
+    ? custom.value
+      ? dataPlan.value.trim()
+      : ""
+    : prDataPlan.value.trim();
+  if (regression.value && custom.value && !instructions)
+    throw Error("请填写测试数据构造说明");
   if (!sites.value.length) throw Error("请至少选择一个站点");
-  if (!blind.value && chosen.value.length) {
+  if (!regression.value && chosen.value.length) {
     const numbers = [...chosen.value].sort((a, b) => b - a);
     const data = {
       device: device.value!.id,
@@ -548,9 +571,9 @@ async function create() {
     await filterBatch(id);
     return;
   }
-  const number = blind.value ? 0 : Number(pr.value.replace(/^#/, ""));
-  if (!blind.value && (!Number.isSafeInteger(number) || number < 1))
-    throw Error("请输入 PR 编号或选择盲测回归");
+  const number = regression.value ? 0 : Number(pr.value.replace(/^#/, ""));
+  if (!regression.value && (!Number.isSafeInteger(number) || number < 1))
+    throw Error("请输入 PR 编号或选择回归测试");
   const task = await team<Task>("create", {
     device: device.value!.id,
     projectId: device.value!.projectId,
@@ -986,33 +1009,20 @@ npm start</pre>
                 </div>
                 <div class="tabs">
                   <button
-                    :class="{ on: !blind }"
+                    :class="{ on: !regression }"
                     :disabled="!device?.repo"
-                    @click="
-                      blind = false;
-                      custom = false;
-                    "
+                    @click="regression = false"
                   >
-                    <GitPullRequest :size="15" />PR 测试</button
-                  ><button
-                    :class="{ on: blind && !custom }"
-                    @click="
-                      blind = true;
-                      custom = false;
-                    "
+                    <GitPullRequest :size="15" />PR 测试
+                  </button>
+                  <button
+                    :class="{ on: regression }"
+                    @click="regression = true"
                   >
-                    盲测回归</button
-                  ><button
-                    :class="{ on: custom }"
-                    @click="
-                      blind = true;
-                      custom = true;
-                    "
-                  >
-                    自建数据回归
+                    回归测试
                   </button>
                 </div>
-                <template v-if="!blind"
+                <template v-if="!regression"
                   ><label
                     >{{ device?.repo
                     }}<input
@@ -1116,9 +1126,6 @@ npm start</pre>
                     <button @click="clearDay">清空选择</button>
                   </div>
                 </template>
-                <p v-else-if="!custom" class="hint">
-                  每站 1 条用例，检查主要文字及刷新后可见性，不点击或提交表单。
-                </p>
                 <label
                   >测试目标 · 可选<textarea
                     v-model="goal"
@@ -1126,19 +1133,30 @@ npm start</pre>
                     rows="3"
                   />
                 </label>
-                <TestData
-                  v-if="!blind || custom"
-                  v-model="dataPlan"
-                  :required="custom"
-                  :staged="custom"
-                />
-                <small v-if="!blind || custom"
+                <template v-if="regression">
+                  <section class="regression-mode">
+                    <label
+                      ><input
+                        type="checkbox"
+                        v-model="custom"
+                      />创建测试数据</label
+                    >
+                    <small>{{
+                      custom
+                        ? "仅操作本次创建的记录。请说明如何创建、验证和清理。"
+                        : "只读盲测 · 每站 1 条用例，检查主要文字和刷新结果，不点击或提交表单。"
+                    }}</small>
+                  </section>
+                  <TestData v-if="custom" v-model="dataPlan" required staged />
+                </template>
+                <TestData v-else v-model="prDataPlan" />
+                <small v-if="!regression || custom"
                   >说明团队可见。每条用例使用独立标识，写入后出现异常将停止并提示核对。</small
                 >
                 <small
-                  ><span v-if="!blind || custom"
+                  ><span v-if="!regression || custom"
                     >仅 P0 / P1，{{
-                      !blind && chosen.length
+                      !regression && chosen.length
                         ? "批量每个 PR 最多 1 条"
                         : "最多 2 条"
                     }}。</span
@@ -1153,6 +1171,30 @@ npm start</pre>
                   {{ current.name }} · {{ stamp(current.created) }} ·
                   {{ labels[current.status] }}
                 </p>
+                <div
+                  class="pin-task"
+                  v-if="
+                    current.owner === board.user &&
+                    !current.parentId &&
+                    !current.routineId
+                  "
+                >
+                  <template v-if="pinned">
+                    <span
+                      ><Check :size="15" /> 已固定 · {{ pinned.title }}</span
+                    >
+                    <button @click="manageRoutines()">管理固定任务</button>
+                  </template>
+                  <template v-else>
+                    <button
+                      @click="run(() => pinTask(current!))"
+                      :disabled="busy"
+                    >
+                      <Pin :size="15" />转为固定任务
+                    </button>
+                    <small>保存到「我的固定任务」，不会立即执行。</small>
+                  </template>
+                </div>
                 <div class="hint">
                   {{ progressText(current) }}
                 </div>
@@ -1273,7 +1315,7 @@ npm start</pre>
               >
                 {{
                   sending ||
-                  (!blind && chosen.length
+                  (!regression && chosen.length
                     ? "为 " + chosen.length + " 个 PR 生成用例"
                     : "生成测试用例")
                 }}
@@ -1518,5 +1560,38 @@ npm start</pre>
     grid-row: 2;
     grid-column: 1/-1;
   }
+}
+.pin-task {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 12px 0;
+  color: var(--p);
+  overflow-wrap: anywhere;
+}
+.pin-task button {
+  color: var(--p);
+}
+.pin-task small {
+  color: #606b83;
+}
+.regression-mode {
+  padding: 14px;
+  border-radius: 10px;
+  background: #f7f8fc;
+  margin: 14px 0;
+}
+.regression-mode label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  margin: 0;
+}
+.regression-mode small {
+  display: block;
+  margin-top: 6px;
+  line-height: 1.6;
 }
 </style>

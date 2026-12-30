@@ -38,6 +38,8 @@ try {
     sessionStorage.setItem("caserelay-id", "test");
   });
   let submission, routine;
+  const regressions = [];
+  let pin;
   const triggers = [];
   let authorizations = 0,
     expired = false;
@@ -45,6 +47,22 @@ try {
     const path = new URL(route.request().url()).pathname;
     if (path === "/team") {
       const body = route.request().postDataJSON();
+      if (body.action === "pinRoutine") {
+        assert.equal(body.id, blocked.id);
+        pin = {
+          id: "feed",
+          originId: body.id,
+          title: "PR #42 回归",
+          sites: ["web"],
+          device: "test",
+          project: "Sample",
+        };
+        return route.fulfill({ json: pin });
+      }
+      if (body.action === "create") {
+        regressions.push(body);
+        return route.fulfill({ json: blocked });
+      }
       if (body.action === "triggerRoutine") {
         triggers.push(body);
         return route.fulfill({ json: blocked });
@@ -84,9 +102,11 @@ try {
               user: "member",
               devices: [device],
               tasks: [blocked],
-              routines: routine
-                ? [{ ...routine, id: "feed", project: "Sample" }]
-                : [],
+              routines: pin
+                ? [pin]
+                : routine
+                  ? [{ ...routine, id: "feed", project: "Sample" }]
+                  : [],
             },
       "/team/project": { id: "default", name: "Sample" },
       "/team/wake": { device: "test" },
@@ -118,15 +138,43 @@ try {
   await page.locator("tbody tr").first().waitFor();
   await search.clear();
   await page.getByText("新建任务", { exact: true }).click();
-  await page.getByText("自建数据回归", { exact: true }).click();
+  const regression = page.getByRole("button", {
+    name: "回归测试",
+    exact: true,
+  });
+  const toggle = page.getByLabel("创建测试数据", { exact: true });
+  await regression.click();
+  assert.equal(await toggle.isChecked(), false);
+  await toggle.check();
+  await page.getByText("生成测试用例", { exact: true }).click();
+  await page.getByText(/请填写测试数据构造说明/).waitFor();
   await page.getByText("填入剧本审核示例").click();
   assert.match(
     await page.getByLabel(/测试数据构造说明/).inputValue(),
     /\{\{testData\}\}/,
   );
-  await page.getByText("盲测回归", { exact: true }).click();
+  await page.getByRole("button", { name: "PR 测试", exact: true }).click();
+  assert.equal(await page.getByLabel(/测试数据构造说明/).inputValue(), "");
+  await regression.click();
+  assert.match(
+    await page.getByLabel(/测试数据构造说明/).inputValue(),
+    /testData/,
+  );
+  await toggle.uncheck();
   assert.equal(await page.getByLabel(/测试数据构造说明/).count(), 0);
   await page.locator(".drawer .head button").click();
+  for (const write of [true, false]) {
+    await page.getByText("新建任务", { exact: true }).click();
+    await regression.click();
+    await toggle.check();
+    await page.getByText("填入剧本审核示例").click();
+    if (!write) await toggle.uncheck();
+    await page.getByText("生成测试用例", { exact: true }).click();
+    await page.getByText(/方案未通过步骤校验/).waitFor();
+    assert.equal(regressions.at(-1).pr, 0);
+    assert.equal(!!regressions.at(-1).dataPlan, write);
+    await page.locator(".drawer .head button").click();
+  }
   await page.getByText("固定常用测试任务").click();
   await page.getByText("使用首页 Feed 示例").waitFor();
   await page.locator(".drawer .head button").click();
@@ -158,6 +206,13 @@ try {
   );
   await page.getByText(blocked.title, { exact: true }).click();
   await page.getByText(/方案未通过步骤校验/).waitFor();
+  await page.getByText("转为固定任务", { exact: true }).click();
+  await page.getByText(/已固定 · PR #42 回归/).waitFor();
+  assert.equal(
+    await page.getByText("转为固定任务", { exact: true }).count(),
+    0,
+  );
+  assert.equal(triggers.length, 1);
   await page.getByText("调整并重新生成", { exact: true }).click();
   assert.equal(await page.getByPlaceholder("PR 编号").inputValue(), "42");
   assert.equal(await page.getByLabel(/测试目标/).inputValue(), blocked.goal);
