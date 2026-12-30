@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
-import { Pin, ChevronRight, Plus, Search } from "lucide-vue-next";
+import { computed, ref, onMounted, onUnmounted, watch } from "vue";
+import { ChevronLeft, ChevronRight, Plus, Search } from "lucide-vue-next";
 import type { Routine, Task } from "./client";
 import RoutineActions from "./RoutineActions.vue";
 const props = defineProps<{
@@ -30,6 +30,56 @@ const results = computed(() => {
     .map((r) => ({ r, last: latest.get(r.id) }))
     .sort((a, b) => (b.last?.created || 0) - (a.last?.created || 0));
 });
+const track = ref<HTMLElement>();
+const prev = ref(false),
+  next = ref(false);
+function measure() {
+  const el = track.value;
+  if (!el) return;
+  prev.value = el.scrollLeft > 1;
+  next.value = el.scrollWidth - el.clientWidth - el.scrollLeft > 1;
+}
+function move(direction: number) {
+  const el = track.value;
+  if (!el) return;
+  const step =
+    (el.children[1] as HTMLElement)?.offsetLeft -
+    (el.children[0] as HTMLElement)?.offsetLeft;
+  el.scrollBy({
+    left: direction * (step || el.clientWidth),
+    behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
+      ? "instant"
+      : "smooth",
+  });
+}
+let observer: ResizeObserver;
+onMounted(() => {
+  observer = new ResizeObserver(measure);
+  observer.observe(track.value!);
+  measure();
+});
+onUnmounted(() => observer.disconnect());
+watch(
+  () => results.value.map((x) => x.r.id).join(","),
+  () => {
+    track.value?.scrollTo(0, 0);
+    measure();
+  },
+  { flush: "post" },
+);
+function time(ms: number) {
+  const d = new Date(ms),
+    today = new Date();
+  if (d.toDateString() === today.toDateString())
+    return d.toLocaleTimeString("zh-CN", {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  today.setDate(today.getDate() - 1);
+  return d.toDateString() === today.toDateString()
+    ? "昨天"
+    : d.getMonth() + 1 + "/" + d.getDate();
+}
 </script>
 <template>
   <div class="shelf">
@@ -54,51 +104,95 @@ const results = computed(() => {
       >
         <Search :size="16" />
       </button>
-      <button @click="$emit('manage', false)">
-        管理固定任务<ChevronRight :size="16" />
+
+      <button
+        class="add"
+        aria-label="固定常用测试任务"
+        @click="$emit('manage', true)"
+      >
+        <Plus :size="16" />固定
+      </button>
+      <button aria-label="管理固定任务" @click="$emit('manage', false)">
+        管理<ChevronRight :size="16" />
       </button>
     </div>
-    <div class="list">
-      <div class="entry row" v-for="{ r, last } in results" :key="r.id">
-        <div class="grow">
-          <div class="row headline">
-            <Pin :size="17" /><strong>{{ r.title }}</strong>
+    <div class="rail">
+      <div
+        class="list"
+        ref="track"
+        @scroll="measure"
+        @keydown.left.prevent="move(-1)"
+        @keydown.right.prevent="move(1)"
+      >
+        <div class="entry row" v-for="{ r, last } in results" :key="r.id">
+          <div class="grow">
             <button
-              v-if="last"
-              class="pill recent"
-              :class="last.status"
-              @click="$emit('show', last)"
+              v-if="r.confirmedId"
+              class="title"
+              :title="'查看用例 · ' + r.title"
+              @click="$emit('trigger', 'detail', r.confirmedId)"
             >
-              最近 · {{ labels[last.status] }}
+              {{ r.title }}
             </button>
+            <strong v-else :title="r.title">{{ r.title }}</strong>
+            <div class="row info">
+              <button
+                v-if="last"
+                class="pill recent"
+                :class="last.status"
+                @click="$emit('show', last)"
+              >
+                {{ labels[last.status] }}
+              </button>
+              <span
+                v-else
+                class="pill recent"
+                :class="
+                  r.draftId
+                    ? 'review'
+                    : r.confirmedId
+                      ? 'confirmed'
+                      : 'cancelled'
+                "
+                >{{
+                  r.draftId ? "待确认" : r.confirmedId ? "已确认" : "未生成"
+                }}</span
+              >
+              <span class="projectName" :title="r.project">{{
+                r.project
+              }}</span><span v-if="last">· {{ time(last.created) }}</span>
+            </div>
           </div>
-          <div class="row info">
-            <code>{{ r.project }}</code><span
-              >·
-              {{
-                r.sites
-                  .map((s) => (s === "web" ? "Web" : "运营后台"))
-                  .join(" + ")
-              }}
-              ·
-              {{
-                r.confirmedId ? "已确认 · 可直接执行" : "确认用例后手动开始"
-              }}</span
-            >
-          </div>
+          <RoutineActions
+            compact
+            :routine="r"
+            :tasks="tasks"
+            :busy="busy"
+            @action="(action, id) => $emit('trigger', action, id)"
+          />
         </div>
-        <RoutineActions
-          :routine="r"
-          :tasks="tasks"
-          :busy="busy"
-          @action="(action, id) => $emit('trigger', action, id)"
-        />
       </div>
-      <p v-if="query && !results.length">没有匹配的固定任务</p>
-      <button class="add" @click="$emit('manage', true)">
-        <Plus :size="17" />固定常用测试任务
+      <button
+        v-if="prev"
+        class="arrow left"
+        aria-label="上一个固定任务"
+        @click="move(-1)"
+      >
+        <ChevronLeft :size="18" />
+      </button>
+      <button
+        v-if="next"
+        class="arrow right"
+        aria-label="下一个固定任务"
+        @click="move(1)"
+      >
+        <ChevronRight :size="18" />
       </button>
     </div>
+    <p v-if="query && !results.length">没有匹配的固定任务</p>
+    <button v-if="!items.length" class="emptyShelf" @click="$emit('manage', true)">
+      <Plus :size="16" />固定常用测试任务
+    </button>
   </div>
 </template>
 <style scoped>
@@ -138,150 +232,164 @@ h2 {
   font-size: 13px;
   padding: 5px 10px;
 }
+
+.rail,
+.list {
+  position: relative;
+}
 .list {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: calc((100% - 114px) / 3);
   gap: 18px;
-  max-height: 335px;
-  overflow: auto;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+  padding-block: 2px;
 }
 .entry,
-.add {
-  border-radius: 11px;
+.emptyShelf {
   min-height: 98px;
-}
-.entry {
-  position: relative;
-  overflow: hidden;
-  grid-column: span 2;
-  background: white;
   border: 1px solid var(--l);
   box-shadow: 0 1px 3px #202a440c;
-  padding: 17px 20px 17px 23px;
-  gap: 16px;
+  border-radius: 11px;
+  background: white;
+  padding: 16px 19px;
+  scroll-snap-align: start;
 }
-.entry:before {
-  content: "";
-  width: 5px;
-  background: var(--p);
-  position: absolute;
-  inset: 0 auto 0 0;
+.emptyShelf {
+  width: 100%;
+  min-height: 64px;
+  background: transparent;
+  border: 1px dashed #c8cbd7;
+  color: #72798a;
 }
 .entry .grow {
   min-width: 0;
-  overflow-wrap: anywhere;
 }
-.headline,
-.info {
-  flex-wrap: wrap;
-  gap: 6px 10px;
+.title,
+strong,
+.projectName {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
-.headline svg {
-  color: #596073;
-}
+.title,
 strong {
   font-size: 16px;
-}
-.recent {
-  padding: 3px 10px;
+  font-weight: 650;
+  background: none;
+  padding: 0;
   border: none;
-  border-radius: 20px;
-  font-size: 12px;
-  font-weight: 550;
+  max-width: 100%;
+  text-align: left;
 }
-.recent:hover {
-  filter: brightness(0.95);
+.title:hover {
+  color: var(--p);
 }
 .info {
-  margin: 6px 0 0 27px;
-  color: #626a7b;
+  margin-top: 8px;
   font-size: 13px;
+  color: #626a7b;
+  gap: 6px;
+  white-space: nowrap;
 }
-code {
-  font:
-    13px ui-monospace,
-    monospace;
-  background: #f6f6fa;
-  color: #40475a;
-  padding: 4px 8px;
-  border-radius: 5px;
+.recent {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 550;
+  padding: 4px 9px;
+  font-size: 12px;
+  border: none;
+  border-radius: 20px;
 }
-.add {
-  background: transparent;
-  border: 1.5px dashed #c8cbd7;
-  color: #757e93;
-  font-size: 15px;
+.recent:before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  background: currentColor;
+  border-radius: 100%;
 }
-.add:only-child {
-  grid-column: 1/-1;
-  min-height: 68px;
+button.recent:hover {
+  filter: brightness(0.94);
 }
-.add:hover {
-  color: var(--p);
-  background: #f4f2ff;
-  border-color: var(--p);
+.arrow {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  border-radius: 50%;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  color: #52596c;
+  box-shadow: 0 2px 9px #161a301a;
 }
-.list p {
-  grid-column: span 2;
-  align-self: center;
+.left {
+  left: 3px;
 }
-@media (min-width: 981px) {
-  .entry:nth-last-child(n + 3),
-  .entry:nth-child(n + 2) {
-    grid-column: 1/-1;
-  }
-  .entry:has(+ .add):not(:first-child) {
-    grid-column: span 2;
-  }
+.right {
+  right: 3px;
 }
-@media (max-width: 980px) {
+@media (max-width: 1399px) {
   .list {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
+    grid-auto-columns: calc((100% - 88px) / 2);
   }
-  .add {
-    min-height: 54px;
-  }
-  .entry {
-    flex-wrap: wrap;
-    flex-shrink: 0;
+}
+@media (max-width: 940px) {
+  .list {
+    grid-auto-columns: min(90%, 485px);
+    gap: 12px;
   }
   .tools input {
     order: 4;
     width: 100%;
   }
 }
-@media (max-width: 700px) {
+@media (max-width: 540px) {
   .tools {
     gap: 6px;
     margin-bottom: 10px;
   }
   .tools button {
     font-size: 13px;
+    gap: 2px;
   }
   h2 {
     font-size: 16px;
   }
   .entry {
-    padding: 14px 14px 14px 18px;
+    padding: 12px;
+    min-height: 86px;
+    gap: 6px;
   }
   .info {
-    margin-left: 0;
+    font-size: 12px;
+    gap: 4px;
   }
-  .routine-actions {
-    width: 100%;
-    gap: 8px;
-  }
-  .routine-actions :deep(button) {
-    flex: 1;
-    padding: 7px 8px;
+  .title,
+  strong {
+    font-size: 14px;
   }
   .shelf {
     margin-bottom: 18px;
   }
-  .list {
-    max-height: 425px;
+  .arrow {
+    width: 28px;
+    height: 28px;
+  }
+  .left {
+    left: -10px;
+  }
+  .right {
+    right: -8px;
+  }
+  .recent {
+    padding: 3px 6px;
+  }
+  .list:has(.entry:only-child) {
+    grid-auto-columns: 100%;
   }
 }
 </style>

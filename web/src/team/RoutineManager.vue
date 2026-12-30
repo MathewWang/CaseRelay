@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import { projectKey } from "./projects";
 import RoutineActions from "./RoutineActions.vue";
 import { computed, onMounted, ref } from "vue";
 import { team, type Routine, type Device, type Task } from "./client";
 const props = defineProps<{
+  templates: Routine[];
   targets: (Device & { key: string })[];
   initial: string;
   create: boolean;
@@ -32,7 +34,7 @@ function edit(r?: Routine) {
   title.value = r?.title || "";
   goal.value = r?.goal || "";
   key.value = r
-    ? r.device + "/" + (r.projectId || "")
+    ? projectKey(r.device, r.projectId)
     : props.initial || props.targets[0]?.key || "";
   sites.value = r ? [...r.sites] : [];
   if (!r) selectSites();
@@ -78,12 +80,10 @@ async function remove(r: Routine) {
   emit("changed");
   items.value = items.value.filter((x) => x.id !== r.id);
 }
-onMounted(() =>
-  act(async () => {
-    if (props.create) edit();
-    items.value = (await team<{ routines: Routine[] }>("routines")).routines;
-  }),
-);
+onMounted(() => {
+  items.value = [...props.templates];
+  if (props.create) edit();
+});
 </script>
 <template>
   <div class="body routines" :inert="busy">

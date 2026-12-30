@@ -25,6 +25,7 @@ import {
   type Task,
 } from "./client";
 import { usePullDays, type Pull } from "./pr-days";
+import { catalog, projectKey, type ProjectOption } from "./projects";
 import Dashboard from "./Dashboard.vue";
 import FollowUp from "./FollowUp.vue";
 import RoutineManager from "./RoutineManager.vue";
@@ -103,14 +104,18 @@ async function filterBatch(id: string) {
   await refresh();
 }
 const selectedPR = computed(() => "#" + pr.value.trim().replace(/^#/, ""));
-const targets = computed(() =>
+const projects = ref<ProjectOption[]>([]);
+const allTargets = computed(() =>
   mine.value.flatMap((d) =>
     (d.projects || [d]).map((p) => ({
       ...d,
       ...p,
-      key: d.id + "/" + (p.projectId || ""),
+      key: projectKey(d.id, p.projectId),
     })),
   ),
+);
+const targets = computed(() =>
+  allTargets.value.filter((t) => t.key === selected.value),
 );
 const device = computed(() =>
   targets.value.find((t) => t.key === selected.value),
@@ -126,6 +131,7 @@ watch(local, (p) => {
   }
 });
 function projectStatus(d: Device, projectId?: string) {
+  if (projectKey(d.id, projectId) !== selected.value) return "已关联";
   const tasks = board.value.tasks.filter(
     (t) => t.device === d.id && (t.projectId || d.projectId) === projectId,
   );
@@ -197,23 +203,66 @@ async function run(fn: () => Promise<void>) {
     busy.value = false;
   }
 }
-async function refresh() {
+let loadVersion = 0;
+async function refresh(scope = selected.value) {
+  const version = ++loadVersion;
   const filter = batch.value;
-  const next = await team<Board>("list", { batch: filter });
-  if (filter !== batch.value) return;
+  let next = await team<Board>("list", { batch: filter, scope });
+  if (version !== loadVersion || filter !== batch.value) return;
+  const storage = "caseRelay.scope." + next.user;
+  const options = catalog(next);
+  const preferred = [
+    scope,
+    localStorage.getItem(storage),
+    projectKey(attached.value, local.value?.id),
+    ...options
+      .filter((p) =>
+        next.devices.some(
+          (d) => d.owner === next.user && p.key.startsWith(d.id + "/"),
+        ),
+      )
+      .map((p) => p.key),
+  ];
+  const key =
+    preferred.find((k) => options.some((p) => p.key === k)) ||
+    options[0]?.key ||
+    "";
+  if (key !== scope) {
+    next = await team<Board>("list", { batch: filter, scope: key });
+    if (version !== loadVersion || filter !== batch.value) return;
+  }
+  projects.value = options;
+  selected.value = key;
+  if (key) localStorage.setItem(storage, key);
   board.value = next;
-  if (!device.value)
-    selected.value =
-      targets.value.find(
-        (t) => t.id === attached.value && t.projectId === local.value?.id,
-      )?.key ||
-      targets.value[0]?.key ||
-      "";
   const id = current.value?.id;
   if (drawer.value === "detail" && id) {
     const detail = await team<Task>("detail", { id });
     if (id === current.value?.id) current.value = detail;
   }
+}
+async function switchProject(key: string) {
+  const old = batch.value;
+  batch.value = "";
+  try {
+    await refresh(key);
+  } catch (e) {
+    batch.value = old;
+    throw e;
+  }
+}
+const onboarding = ref(false);
+watch(drawer, (v) => {
+  if (v !== "bind") {
+    onboarding.value = false;
+    creating.value = false;
+    newName.value = "";
+  }
+});
+function startProject() {
+  onboarding.value = true;
+  creating.value = true;
+  drawer.value = "bind";
 }
 const canBind = ref(false);
 const returning = location.hash.startsWith("#pair=");
@@ -335,8 +384,7 @@ async function bind() {
   }
   attached.value = id;
   await changeProject(p.id);
-  await refresh();
-  selected.value = id + "/" + p.id;
+  await switchProject(projectKey(id, p.id));
   drawer.value = "";
 }
 async function revoke(id: string) {
@@ -350,7 +398,7 @@ async function revoke(id: string) {
   await refresh();
 }
 function openTask() {
-  if (!mine.value.length) {
+  if (!device.value) {
     drawer.value = "bind";
     return;
   }
@@ -595,14 +643,19 @@ async function readPR() {
         </button>
       </header>
       <Dashboard
-        :key="batch"
+        :key="batch + selected"
+        :projects="projects"
+        :scope="selected"
+        @pick="(key) => run(() => switchProject(key))"
+        @new-project="startProject"
         :board="board"
+        :readonly="!!selected && !device"
         :labels="labels"
         :busy="busy"
         :batch="batch"
         :review-count="reviewable.length"
         :start-count="startable.length"
-        :online="mine.filter(live).length"
+        :online="targets.filter(live).length"
         :ongoing="ongoing"
         @refresh="run(refresh)"
         @bind="drawer = 'bind'"
@@ -624,7 +677,9 @@ async function readPR() {
             <h2>
               {{
                 drawer === "bind"
-                  ? "执行设备"
+                  ? onboarding
+                    ? "创建项目"
+                    : "执行设备"
                   : drawer === "task"
                     ? "新建团队任务"
                     : drawer === "batch"
@@ -640,6 +695,7 @@ async function readPR() {
           </div>
           <RoutineManager
             v-if="drawer === 'routines'"
+            :templates="board.routines || []"
             :targets="targets"
             :initial="selected"
             :create="newRoutine"
@@ -661,40 +717,42 @@ async function readPR() {
           <template v-else
             ><div class="body" :inert="busy">
               <template v-if="drawer === 'bind'">
-                <h3 v-if="mine.length">我的设备</h3>
-                <div v-for="d in mine" :key="d.id" class="item">
-                  <div class="grow">
-                    <b
-                      >{{
-                        d.id === attached
-                          ? "这台电脑"
-                          : d.name + " 的设备 · " + d.id.slice(0, 6)
-                      }}
-                      · {{ live(d) ? "在线" : "离线" }}</b
-                    >
-                    <p>
-                      {{ (d.projects || [d]).length }} 个项目 ·
-                      {{
-                        live(d)
-                          ? (d.used || 0) +
-                            " / " +
-                            (d.limit || 1) +
-                            " 并发使用中"
-                          : "等待设备上线"
-                      }}
-                    </p>
-                    <p
-                      v-for="t in targets.filter((t) => t.id === d.id)"
-                      :key="t.key"
-                      class="row"
-                    >
-                      <span class="grow">{{ t.project }}</span><small>{{
-                        projectStatus(d, t.projectId)
-                      }}</small>
-                    </p>
+                <template v-if="!onboarding"
+                  ><h3 v-if="mine.length">我的设备</h3>
+                  <div v-for="d in mine" :key="d.id" class="item">
+                    <div class="grow">
+                      <b
+                        >{{
+                          d.id === attached
+                            ? "这台电脑"
+                            : d.name + " 的设备 · " + d.id.slice(0, 6)
+                        }}
+                        · {{ live(d) ? "在线" : "离线" }}</b
+                      >
+                      <p>
+                        {{ (d.projects || [d]).length }} 个项目 ·
+                        {{
+                          live(d)
+                            ? (d.used || 0) +
+                              " / " +
+                              (d.limit || 1) +
+                              " 并发使用中"
+                            : "等待设备上线"
+                        }}
+                      </p>
+                      <p
+                        v-for="t in allTargets.filter((t) => t.id === d.id)"
+                        :key="t.key"
+                        class="row"
+                      >
+                        <span class="grow">{{ t.project }}</span><small>{{
+                          projectStatus(d, t.projectId)
+                        }}</small>
+                      </p>
+                    </div>
+                    <button @click="run(() => revoke(d.id))">解除设备</button>
                   </div>
-                  <button @click="run(() => revoke(d.id))">解除设备</button>
-                </div>
+                </template>
                 <div v-if="!local">
                   <h3>第 1 步 · 连接本机 Agent</h3>
                   <p>
@@ -746,33 +804,38 @@ npm start</pre>
                   </details>
                 </div>
                 <template v-else
-                  ><h3>本机 Agent 已连接</h3>
-                  <label
-                    >并发任务数
-                    <div class="row">
-                      <select v-model.number="limit">
-                        <option v-for="n in 4" :key="n" :value="n">
-                          {{ n }} 个任务{{ n === 2 ? "（默认）" : "" }}
-                        </option>
-                      </select>
-                      <button
-                        v-if="attached"
-                        :disabled="limit === local.limit"
-                        @click="run(setLimit)"
-                      >
-                        保存并发设置
+                  ><template v-if="!onboarding"
+                    ><h3>本机 Agent 已连接</h3>
+                    <label
+                      >并发任务数
+                      <div class="row">
+                        <select v-model.number="limit">
+                          <option v-for="n in 4" :key="n" :value="n">
+                            {{ n }} 个任务{{ n === 2 ? "（默认）" : "" }}
+                          </option>
+                        </select>
+                        <button
+                          v-if="attached"
+                          :disabled="limit === local.limit"
+                          @click="run(setLimit)"
+                        >
+                          保存并发设置
+                        </button>
+                      </div></label
+                    >
+                    <small
+                      >不同项目可并行，同一项目依次执行。调低上限不会中断已开始的任务。</small
+                    >
+                    <h3 class="row">
+                      <span class="grow">本机项目</span
+                      ><button @click="creating = !creating">
+                        {{ creating ? "取消" : "新建项目" }}
                       </button>
-                    </div></label
-                  >
-                  <small
-                    >不同项目可并行，同一项目依次执行。调低上限不会中断已开始的任务。</small
-                  >
-                  <h3 class="row">
-                    <span class="grow">本机项目</span
-                    ><button @click="creating = !creating">
-                      {{ creating ? "取消" : "新建项目" }}
-                    </button>
-                  </h3>
+                    </h3>
+                  </template>
+                  <p v-if="onboarding && creating">
+                    填写项目名称，配置测试站点并确认关联后，将自动切换到新项目。
+                  </p>
                   <form v-if="creating" @submit.prevent="run(addProject)">
                     <label
                       >新项目名称<input
@@ -784,6 +847,7 @@ npm start</pre>
                   </form>
                   <template v-else>
                     <select
+                      v-if="!onboarding"
                       :value="local.id"
                       @change="
                         (event) =>
@@ -808,7 +872,7 @@ npm start</pre>
                       @ready="canBind = $event"
                     />
                     <p v-if="linked" class="hint">
-                      已关联 · 可在「新建任务」中选择此项目。
+                      已关联 · 在首页标题旁切换到此项目后即可新建任务。
                     </p>
                     <template
                       v-else-if="canBind && (local.env.web || local.env.admin)"
@@ -837,8 +901,8 @@ npm start</pre>
                     ></template
                   >
                 </template>
-                <h3>团队设备</h3>
-                <p v-for="d in board.devices" :key="d.id">
+                <h3 v-if="!onboarding">团队设备</h3>
+                <p v-for="d in onboarding ? [] : board.devices" :key="d.id">
                   {{ d.name }} · {{ (d.projects || [d]).length }} 个项目 ·
                   {{ live(d) ? "在线" : "离线" }}
                 </p>

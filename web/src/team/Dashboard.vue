@@ -11,10 +11,15 @@ import {
   Search,
 } from "lucide-vue-next";
 import type { Board, Task } from "./client";
+import ProjectPicker from "./ProjectPicker.vue";
+import type { ProjectOption } from "./projects";
 import RoutineShelf from "./RoutineShelf.vue";
 import { stamp } from "../workspace";
 
 const props = defineProps<{
+  readonly: boolean;
+  projects: ProjectOption[];
+  scope: string;
   board: Board;
   labels: Record<string, string>;
   busy: boolean;
@@ -25,6 +30,8 @@ const props = defineProps<{
   ongoing: string[];
 }>();
 defineEmits<{
+  pick: [key: string];
+  newProject: [];
   refresh: [];
   bind: [];
   create: [];
@@ -99,11 +106,24 @@ function title(t: Task) {
   <section class="dashboard">
     <div class="row between intro">
       <div>
-        <div class="row">
+        <div class="row heading">
           <h1>{{ batch ? "批次回归" : "团队测试任务" }}</h1>
           <span class="visibility">团队可见</span>
+          <ProjectPicker
+            :items="projects"
+            :selected="scope"
+            :busy="busy"
+            @pick="$emit('pick', $event)"
+            @create="$emit('newProject')"
+          />
         </div>
-        <p>成员共享任务与报告，测试使用发起人的电脑与订阅</p>
+        <p>
+          {{
+            readonly
+              ? "当前项目仅供查看。请切换至自己关联的项目发起测试。"
+              : "成员共享任务与报告，测试使用发起人的电脑与订阅"
+          }}
+        </p>
       </div>
       <div class="row buttons">
         <button @click="$emit('bind')">
@@ -119,7 +139,11 @@ function title(t: Task) {
         >
           <RefreshCw :size="17" />
         </button>
-        <button class="primary" :disabled="busy" @click="$emit('create')">
+        <button
+          class="primary"
+          :disabled="busy || readonly"
+          @click="$emit('create')"
+        >
           <Plus :size="17" />新建任务
         </button>
       </div>
@@ -194,7 +218,9 @@ function title(t: Task) {
         <Layers :size="30" />
         <h2>还没有共享任务</h2>
         <p>关联项目后，选择 PR 或直接发起盲测回归。</p>
-        <button @click="$emit('create')">开始第一次回归</button>
+        <button v-if="!readonly" @click="$emit('create')">
+          开始第一次回归
+        </button>
       </div>
       <div v-else-if="!rows.length" class="dashboard-empty">
         <p>没有符合条件的任务</p>
@@ -273,6 +299,11 @@ function title(t: Task) {
   --p: #6048ec;
   color: #171b2e;
 }
+.intro > div {
+  min-width: 0;
+  max-width: 100%;
+}
+.heading,
 .intro,
 .toolbar,
 .chips,
@@ -514,6 +545,11 @@ td small {
   }
   .metric {
     padding: 16px;
+  }
+}
+@media (max-width: 650px) {
+  .heading .picker {
+    flex-basis: 100%;
   }
 }
 @media (max-width: 820px) {

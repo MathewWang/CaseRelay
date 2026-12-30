@@ -121,12 +121,8 @@ try {
   await page.getByText("使用首页 Feed 示例").waitFor();
   await page.locator(".drawer .head button").click();
 
-  for (const text of [
-    "管理固定任务",
-    "新建固定任务",
-    "使用首页 Feed 示例",
-    "保存固定任务",
-  ])
+  await page.getByRole("button", { name: "管理固定任务" }).click();
+  for (const text of ["新建固定任务", "使用首页 Feed 示例", "保存固定任务"])
     await page.getByText(text, { exact: true }).click();
   await page
     .locator(".drawer")
@@ -143,7 +139,7 @@ try {
   await shelf.getByText("没有匹配的固定任务").waitFor();
   await shelf.locator("input").fill("feed");
   for (const label of ["生成用例"]) {
-    await shelf.getByText(label, { exact: true }).click();
+    await shelf.getByTitle(label, { exact: true }).click();
     await page.locator(".drawer .head button").click();
   }
   assert.deepEqual(

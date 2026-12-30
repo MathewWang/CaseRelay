@@ -105,6 +105,7 @@ export type Task = {
   };
 };
 export type Board = {
+  archived?: Pick<Task, "device" | "project" | "projectId">[];
   routines?: Routine[];
   name: string;
   user: string;

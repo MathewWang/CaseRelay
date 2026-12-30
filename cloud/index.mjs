@@ -137,7 +137,8 @@ async function put(pk, sk, value, previous, parentChange, routineChange) {
     await db.send(new TransactWriteItemsCommand({ TransactItems }));
   } else await db.send(new PutItemCommand(item));
 }
-async function list(pk, limit = 100, oldest = false, prefix = "") {
+const projectKey = (t) => t.device + "/" + (t.projectId || "default");
+async function list(pk, limit = 100, oldest = false, prefix = "", scope = "") {
   const result = [];
   let cursor;
   do {
@@ -151,13 +152,17 @@ async function list(pk, limit = 100, oldest = false, prefix = "") {
           ":pk": { S: pk },
           ...(prefix ? { ":prefix": { S: prefix } } : {}),
         },
-        Limit: limit - result.length,
+        Limit: scope ? Math.min(limit, 100) : limit - result.length,
         ScanIndexForward: oldest,
         ExclusiveStartKey: cursor,
         ConsistentRead: true,
       }),
     );
-    result.push(...page.Items.map(decode));
+    for (const item of page.Items) {
+      const row = decode(item);
+      if (!scope || projectKey(row) === scope) result.push(row);
+      if (result.length === limit) break;
+    }
     cursor = page.LastEvaluatedKey;
   } while (cursor && result.length < limit);
   return result;
@@ -181,28 +186,36 @@ const evidenceKey = (id, n) => "evidence/" + id + "/" + n + ".png";
 async function team(user, name, b) {
   const routines = "routines/" + user;
   switch (b.action) {
-    case "list":
+    case "list": {
       check(!b.batch || /^\d{13}-[a-f0-9]{24}$/.test(b.batch));
+      const scope = b.scope || "";
+      check(typeof scope === "string" && scope.length <= 200);
+      const [templates, devices, archived, tasks] = await Promise.all([
+        list(routines, 10000),
+        list("devices", 10000),
+        list("archivedProjects", 10000),
+        list("tasks", b.batch ? 10000 : 100, false, b.batch, scope),
+      ]);
       return {
+        archived,
         user,
         name,
-        routines: await list(routines, 10000),
-        devices: (await list("devices")).map(publicDevice),
-        tasks: (await list("tasks", b.batch ? 10000 : 100, false, b.batch)).map(
-          ({ report, planInputs, legacySteps, ...task }) => ({
-            ...task,
-            ...(!task.parentId &&
-            ["partial", "failed", "blocked"].includes(task.status)
-              ? {
-                  remaining: unresolved({ report }),
-                  ...(task.status === "partial"
-                    ? { progress: summarize({ ...task, report }).progress }
-                    : {}),
-                }
-              : {}),
-          }),
-        ),
+        routines: templates.filter((r) => !scope || projectKey(r) === scope),
+        devices: devices.map(publicDevice),
+        tasks: tasks.map(({ report, planInputs, legacySteps, ...task }) => ({
+          ...task,
+          ...(!task.parentId &&
+          ["partial", "failed", "blocked"].includes(task.status)
+            ? {
+                remaining: unresolved({ report }),
+                ...(task.status === "partial"
+                  ? { progress: summarize({ ...task, report }).progress }
+                  : {}),
+              }
+            : {}),
+        })),
       };
+    }
     case "register": {
       const token = randomBytes(32).toString("hex");
       const d = {
@@ -223,6 +236,15 @@ async function team(user, name, b) {
     case "revoke": {
       const d = await get("devices", b.device);
       check(d && d.owner === user);
+      // Keep project history discoverable after the execution device is removed.
+      for (const p of d.projects || [d]) {
+        const ref = {
+          device: d.id,
+          projectId: p.projectId,
+          project: p.project,
+        };
+        await put("archivedProjects", projectKey(ref), ref);
+      }
       await db.send(
         new DeleteItemCommand({ TableName, Key: key("devices", d.id) }),
       );

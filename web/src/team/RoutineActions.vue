@@ -1,8 +1,13 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { Play, RefreshCw } from "lucide-vue-next";
+import { Play, RefreshCw, Eye, ListChecks, Sparkles } from "lucide-vue-next";
 import type { Routine, Task } from "./client";
-const props = defineProps<{ routine: Routine; tasks: Task[]; busy: boolean }>();
+const props = defineProps<{
+  compact?: boolean;
+  routine: Routine;
+  tasks: Task[];
+  busy: boolean;
+}>();
 defineEmits<{ action: [action: string, id: string] }>();
 const related = computed(() =>
   props.tasks.filter(
@@ -27,9 +32,9 @@ const active = computed(() =>
 );
 </script>
 <template>
-  <div class="routine-actions">
+  <div class="routine-actions" :class="{ compact }">
     <button
-      v-if="routine.confirmedId"
+      v-if="!compact && routine.confirmedId"
       :disabled="busy"
       @click="$emit('action', 'detail', routine.confirmedId)"
     >
@@ -39,43 +44,50 @@ const active = computed(() =>
       v-if="!active && (draft || routine.confirmedId)"
       :disabled="busy"
       @click="$emit('action', 'refresh', routine.id)"
-      title="新方案确认前仍可使用已确认版本"
+      title="刷新用例"
+      aria-label="刷新用例"
     >
-      <RefreshCw :size="15" />刷新用例
+      <RefreshCw :size="16" /><span v-if="!compact">刷新用例</span>
     </button>
     <button
-      v-if="draft"
+      v-if="draft && (!compact || !active)"
+      :title="routine.confirmedId ? '确认新版' : '去确认'"
       :disabled="busy"
       class="review"
       @click="$emit('action', 'detail', draft)"
     >
-      {{ routine.confirmedId ? "确认新版" : "去确认" }}
+      <ListChecks v-if="compact" :size="18" /><span v-else>{{
+        routine.confirmedId ? "确认新版" : "去确认"
+      }}</span>
     </button>
     <button
       v-if="active"
+      title="查看进度"
       :disabled="busy"
       class="start"
       @click="$emit('action', 'detail', active.id)"
     >
-      查看进度
+      <Eye v-if="compact" :size="18" /><span v-else>查看进度</span>
     </button>
     <button
       v-else-if="routine.confirmedId"
+      :title="draft ? '执行已确认版' : '开始测试'"
       class="start"
       :disabled="busy"
       @click="$emit('action', 'startRoutine', routine.confirmedId)"
     >
-      <Play :size="15" fill="currentColor" />{{
+      <Play :size="15" fill="currentColor" /><span v-if="!compact">{{
         draft ? "执行已确认版" : "开始测试"
-      }}
+      }}</span>
     </button>
     <button
       v-else-if="!draft"
+      title="生成用例"
       class="start"
       :disabled="busy"
       @click="$emit('action', 'generate', routine.id)"
     >
-      生成用例
+      <Sparkles v-if="compact" :size="17" /><span v-else>生成用例</span>
     </button>
   </div>
 </template>
@@ -84,6 +96,23 @@ const active = computed(() =>
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
+}
+.compact {
+  flex-wrap: nowrap;
+}
+.compact button {
+  padding: 0;
+  width: 40px;
+  height: 40px;
+}
+@media (max-width: 540px) {
+  .compact {
+    gap: 5px;
+  }
+  .compact button {
+    width: 32px;
+    height: 36px;
+  }
 }
 button {
   font-weight: 550;

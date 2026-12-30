@@ -1,0 +1,149 @@
+import assert from "node:assert/strict";
+import { chromium } from "playwright-core";
+
+const origin = "https://board.example.test";
+const browser = await chromium.launch({ channel: "chrome" });
+try {
+  const page = await browser.newPage({
+    viewport: { width: 1500, height: 900 },
+  });
+  page.setDefaultTimeout(5000);
+  await page.context().grantPermissions(["local-network-access"], { origin });
+  await page.addInitScript(() => {
+    sessionStorage.setItem("caserelay-id", "test");
+    sessionStorage.setItem("caserelay-session", "test");
+  });
+  const projects = [
+    { projectId: "default", project: "First", sites: ["web"] },
+    { projectId: "second", project: "Second", sites: ["admin"] },
+  ];
+  const device = {
+    id: "runner",
+    owner: "me",
+    name: "Tester",
+    projects,
+    seen: Date.now(),
+  };
+  let pending;
+  const calls = [];
+  await page.route("**/*", async (route) => {
+    const request = route.request(),
+      path = new URL(request.url()).pathname;
+    if (path === "/" || path.startsWith("/assets/"))
+      return route.fulfill({
+        path: "dist" + (path === "/" ? "/index.html" : path),
+      });
+    const body = request.postDataJSON() || {};
+    function ok(json) {
+      return route.fulfill({
+        json,
+        headers: {
+          "access-control-allow-origin": origin,
+          "access-control-allow-headers": "authorization, content-type",
+        },
+      });
+    }
+    if (request.method() === "OPTIONS") return ok({});
+    if (path === "/config.json") return ok({ api: origin });
+    if (path === "/team/wake") return ok({ device: device.id });
+    if (path === "/team/create") {
+      pending = {
+        id: "third",
+        name: body.name,
+        env: { web: "", admin: "", repo: "" },
+      };
+      return ok(pending);
+    }
+    if (path === "/team/setup") {
+      pending.env.web = body.web;
+      return ok(pending);
+    }
+    if (path === "/team/connect") {
+      projects.push({
+        projectId: body.projectId,
+        project: pending.name,
+        sites: ["web"],
+      });
+      return ok({});
+    }
+    if (path === "/team/project")
+      return ok({
+        ...pending,
+        id: body.projectId,
+        linked: projects.map((p) => p.projectId),
+      });
+    if (path === "/team" && body.action === "list") {
+      calls.push(body.scope);
+      const p =
+        projects.find((x) => "runner/" + x.projectId === body.scope) ||
+        projects[0];
+      const first = p === projects[0];
+      const base = {
+        ...p,
+        device: device.id,
+        owner: "me",
+        name: "Tester",
+        created: Date.now(),
+      };
+      return ok({
+        devices: [device],
+        user: "me",
+        tasks:
+          p === projects[2]
+            ? []
+            : [
+                {
+                  ...base,
+                  id: p.projectId,
+                  status: first ? "review" : "passed",
+                  title: p.project + " test",
+                },
+              ],
+        routines: Array.from({ length: first ? 6 : 0 }, (_, i) => ({
+          ...base,
+          id: String(i),
+          title: "Routine " + i,
+          confirmedId: "case",
+        })),
+      });
+    }
+    return route.abort();
+  });
+  await page.goto(origin);
+  const picker = page.getByRole("button", { name: "切换项目" });
+  await page.getByLabel("下一个固定任务").click();
+  await page.waitForFunction(
+    () => document.querySelector(".shelf .list").scrollLeft > 10,
+  );
+  await page.locator(".toolbar input").fill("First");
+  await picker.click();
+  await page.getByText("Second", { exact: true }).click();
+  await page.getByText("Second test").waitFor();
+  assert.equal(await page.locator(".shelf .entry").count(), 0);
+  assert.equal(await page.locator(".toolbar input").inputValue(), "");
+  assert.equal(calls.at(-1), "runner/second");
+  await page.reload();
+  await page.getByText("Second test").waitFor();
+  await page.getByText("新建任务", { exact: true }).click();
+  assert.equal(
+    await page.locator(".drawer select").first().inputValue(),
+    "runner/second",
+  );
+  await page.locator(".drawer .head button").click();
+  await picker.click();
+  await page.getByText("创建项目", { exact: true }).click();
+  await page.getByLabel("新项目名称").fill("Third");
+  await page.getByText("创建并配置").click();
+  await page.locator("#web").fill("https://example.test");
+  await page.getByText("保存并继续").click();
+  await page.getByText("确认关联项目", { exact: true }).click();
+  await page.getByText("还没有共享任务").waitFor();
+  assert.equal(calls.at(-1), "runner/third");
+  assert.equal((await picker.innerText()).trim(), "Third");
+  await picker.click();
+  await page.getByText("First", { exact: true }).click();
+  await page.getByText("First test").waitFor();
+  assert.equal(await page.locator(".shelf .entry").count(), 6);
+} finally {
+  await browser.close();
+}
