@@ -2,6 +2,8 @@ import { assert, short, selectedEnv, addresses } from "../domain/validation.js";
 import { loginGate } from "../browser/sessions.js";
 import { changes, listRefs } from "../integrations/github.js";
 import { blindPlan, blindGoal } from "../domain/blind.js";
+import { scriptRecipe } from "../domain/script-recipe.js";
+import { scriptPlan } from "../domain/script-plan.js";
 export const planningRoutes = {
   "/github": listRefs,
   async "/generate"({ state, base, sessions, save, agent }, d) {
@@ -20,6 +22,28 @@ export const planningRoutes = {
     if (!demo) assert(!sessions.locked, "会话无法解密，请在项目设置重新加载");
     const use = demo ? [] : sessions.sessionInfo();
     const versions = demo ? {} : sessions.revisions();
+    if (d.dataPlan === scriptRecipe) {
+      assert(
+        !blind && !demo && !d.prs?.length && !d.supplement,
+        "分阶段审核仅适用于独立的自建数据回归和固定任务",
+      );
+      assert(
+        urls.web && urls.admin && use.includes("web") && use.includes("admin"),
+        "请同时选择 Web 和运营后台，并在项目设置登录两个站点",
+      );
+      return {
+        steps: scriptPlan(),
+        dataPlan: scriptRecipe,
+        summary:
+          "使用固定的单人剧本流程。每次手动开始会生成 1 张头像，可能消耗宝石。审核后会短暂公开。不会自动重试，取得新建 ID 后即使审核中断也会尝试设为私密。",
+        pending: [],
+        blind: false,
+        env,
+        versions,
+        use,
+        changes: [],
+      };
+    }
     const diffs = demo || blind ? [] : await changes(env.repo, d.prs);
     if (d.originalSha)
       assert(

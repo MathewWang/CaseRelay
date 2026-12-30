@@ -1130,6 +1130,7 @@ npm start</pre>
                   v-if="!blind || custom"
                   v-model="dataPlan"
                   :required="custom"
+                  :staged="custom"
                 />
                 <small v-if="!blind || custom"
                   >说明团队可见。每条用例使用独立标识，写入后出现异常将停止并提示核对。</small
@@ -1142,7 +1143,8 @@ npm start</pre>
                         : "最多 2 条"
                     }}。</span
                   >候选文字、选中的 PR 补丁及已配置的源码会交给个人
-                  Agent。确认用例后需手动开始测试，失败最多尝试 3 次。</small
+                  Agent。确认用例后需手动开始测试，分阶段审核仅执行一次，其他用例失败最多尝试
+                  3 次。</small
                 >
               </template>
               <template v-else-if="current"
@@ -1225,7 +1227,8 @@ npm start</pre>
                   v-if="
                     current.status === 'review' &&
                     current.owner === board.user &&
-                    current.report?.inputs
+                    current.report?.inputs &&
+                    !current.report.inputs.some((s) => s.action === 'stage')
                   "
                   @click="
                     edited = edited
@@ -1348,7 +1351,11 @@ npm start</pre>
                     class="primary"
                     @click="run(() => decide('start'))"
                   >
-                    开始测试
+                    {{
+                      current.report?.inputs?.some((s) => s.action === "stage")
+                        ? "开始测试 · 生成 1 张头像"
+                        : "开始测试"
+                    }}
                   </button></template
                 ></template
               >

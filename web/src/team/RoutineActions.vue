@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { scriptRecipe } from "../../../src/domain/script-recipe.js";
 import { computed } from "vue";
 import { Play, RefreshCw, Eye, ListChecks, Sparkles } from "lucide-vue-next";
 import type { Routine, Task } from "./client";
@@ -71,7 +72,13 @@ const active = computed(() =>
     </button>
     <button
       v-else-if="routine.confirmedId"
-      :title="draft ? '执行已确认版' : '开始测试'"
+      :title="
+        routine.dataPlan === scriptRecipe
+          ? '开始测试 · 生成 1 张头像并短暂公开'
+          : draft
+            ? '执行已确认版'
+            : '开始测试'
+      "
       class="start"
       :disabled="busy"
       @click="$emit('action', 'startRoutine', routine.confirmedId)"

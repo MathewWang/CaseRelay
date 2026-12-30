@@ -1,5 +1,5 @@
 import { assert, selectedEnv } from "./validation.js";
-import { validate } from "./plan.js";
+import { validateRun } from "./script-plan.js";
 import { validateBlind } from "./blind.js";
 
 // Rebuild only plan inputs. Never copy execution state, approval or results.
@@ -17,7 +17,7 @@ export function replayPlan(source, task, env, versions, blind) {
     JSON.stringify(source.versions) === JSON.stringify(versions),
     "登录会话已变更，请重新生成用例",
   );
-  const steps = validate(source.plan ?? source.steps, task.sites);
+  const steps = validateRun(source.plan ?? source.steps, task.sites, task);
   if (blind) validateBlind(steps);
   return {
     env: selected,

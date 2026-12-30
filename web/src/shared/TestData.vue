@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import { scriptRecipe } from "../../../src/domain/script-recipe.js";
 import { ShieldCheck } from "lucide-vue-next";
 const value = defineModel<string>({ default: "" });
-defineProps<{ required?: boolean }>();
+defineProps<{ required?: boolean; staged?: boolean }>();
 const example =
   "在 Web 新建剧本，标题使用 {{testData}}，提交公开审核。在运营后台按标题精确查找，只审核该剧本并验证审核结果。回到 Web 将本次剧本设为私密，确认公开列表中已消失。";
 </script>
@@ -21,6 +22,21 @@ const example =
         placeholder="说明在哪个站点创建、如何查找、验证和清理。例如在 Web 创建剧本，去运营后台审核同一剧本。"
       />
     </label>
+    <template v-if="staged">
+      <button
+        type="button"
+        @click="value = scriptRecipe"
+        :disabled="value === scriptRecipe"
+      >
+        {{
+          value === scriptRecipe ? "已选分阶段剧本审核" : "使用分阶段剧本审核"
+        }}
+      </button>
+      <small
+        >需勾选 Web 和运营后台并登录。每次开始会生成 1
+        张头像，可能消耗宝石。审核后短暂公开，随后设为私密。修改预设文字将改用通用流程。</small
+      >
+    </template>
     <button v-if="!value" type="button" @click="value = example">
       填入剧本审核示例
     </button>

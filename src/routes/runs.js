@@ -1,7 +1,7 @@
 import { checkDataPlan } from "../domain/test-data.js";
 import { assert, short, selectedEnv, addresses } from "../domain/validation.js";
 import { groupCases, setupFor } from "../domain/cases.js";
-import { validate } from "../domain/plan.js";
+import { validateRun } from "../domain/script-plan.js";
 import { validateBlind } from "../domain/blind.js";
 export const runRoutes = {
   "/run"({ state, sessions, allRuns, base }, d) {
@@ -76,7 +76,11 @@ export const runRoutes = {
           JSON.stringify(d.versions) === JSON.stringify(sessions.revisions()),
         "登录会话已变更，请重新生成",
       );
-      plan = validate(d.steps, Object.keys(addresses({ env, demo }, base)));
+      plan = validateRun(
+        d.steps,
+        Object.keys(addresses({ env, demo }, base)),
+        d,
+      );
     } else {
       if (demo)
         plan = [

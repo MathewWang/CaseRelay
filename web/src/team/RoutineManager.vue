@@ -138,7 +138,7 @@ onMounted(() => {
           placeholder="描述要检查的流程和预期结果"
         />
       </label>
-      <TestData v-model="dataPlan" /><small
+      <TestData staged v-model="dataPlan" /><small
         >修改构造说明后需要重新生成并确认用例。触发后说明对团队可见。</small
       >
       <div class="row">

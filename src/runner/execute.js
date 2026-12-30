@@ -1,3 +1,5 @@
+import { scriptRecipe } from "../domain/script-recipe.js";
+import { executeScriptReview } from "./script-review.js";
 import { chromium } from "playwright-core";
 import { createSteps } from "../runner/steps.js";
 import { executeCases } from "../runner/cases.js";
@@ -8,6 +10,8 @@ export async function executeRun(r, { base, dir, save, sessions, agent }) {
       channel: "chrome",
       headless: !r.visible,
     });
+    if (r.dataPlan === scriptRecipe)
+      return await executeScriptReview(r, { browser, base, sessions, save });
     await executeCases(
       r,
       createSteps(r, { browser, base, dir, save, sessions }),
@@ -32,9 +36,10 @@ export async function executeRun(r, { base, dir, save, sessions, agent }) {
         g.reason = e.message.includes("登录会话") ? e.message : "执行中断";
         if (g.attempts.length) g.attempts.at(-1).status = "blocked";
       }
-    r.error = e.message.includes("登录会话")
-      ? e.message
-      : "浏览器启动或运行中断，请检查 Chrome 后重新运行";
+    r.error =
+      e.cause === "data-policy" || e.message.includes("登录会话")
+        ? e.message
+        : "浏览器启动或运行中断，请检查 Chrome 后重新运行";
   } finally {
     await browser?.close().catch(() => {});
     r.end = Date.now();
