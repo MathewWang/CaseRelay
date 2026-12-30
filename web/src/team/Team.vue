@@ -31,6 +31,7 @@ import {
   type Task,
 } from "./client";
 import { usePullDays, type Pull } from "./pr-days";
+import RoutineManager from "./RoutineManager.vue";
 import BatchReview from "./BatchReview.vue";
 import ProjectSetup from "./ProjectSetup.vue";
 import { runner, redeem } from "../connection";
@@ -45,7 +46,7 @@ const board = ref<Board>({ name: "", user: "", devices: [], tasks: [] });
 const mine = computed(() =>
   board.value.devices.filter((d) => d.owner === board.value.user),
 );
-const drawer = ref<"" | "bind" | "task" | "detail" | "batch">("");
+const drawer = ref<"" | "bind" | "task" | "detail" | "batch" | "routines">("");
 const current = ref<Task>(),
   images = ref<Record<number, string>>({});
 const selected = ref(""),
@@ -355,7 +356,16 @@ function openTask() {
   blind.value = !device.value?.repo;
   drawer.value = "task";
 }
+async function routineCreated(t: Task) {
+  batch.value = "";
+  await show(t);
+  await wake();
+}
 async function revise(t: Task) {
+  if (t.routineId) {
+    drawer.value = "routines";
+    return;
+  }
   const match = targets.value.find(
     (p) => p.id === t.device && (!t.projectId || p.projectId === t.projectId),
   );
@@ -545,6 +555,7 @@ async function readPR() {
           <div class="row">
             <button title="刷新" @click="run(refresh)">
               <RefreshCw :size="16" /></button
+            ><button @click="drawer = 'routines'">固定任务</button
             ><button class="primary" :disabled="busy" @click="openTask">
               <Plus :size="18" />新建任务
             </button>
@@ -657,13 +668,22 @@ async function readPR() {
                     ? "新建团队任务"
                     : drawer === "batch"
                       ? "批量审阅"
-                      : "任务详情"
+                      : drawer === "routines"
+                        ? "固定任务"
+                        : "任务详情"
               }}
             </h2>
             <button class="ghost" @click="drawer = ''"><X :size="18" /></button>
           </div>
+          <RoutineManager
+            v-if="drawer === 'routines'"
+            :targets="targets"
+            :initial="selected"
+            @created="(t) => run(() => routineCreated(t))"
+            @bind="drawer = 'bind'"
+          />
           <BatchReview
-            v-if="drawer === 'batch'"
+            v-else-if="drawer === 'batch'"
             :tasks="reviewable"
             @close="drawer = ''"
             @done="
@@ -988,7 +1008,7 @@ npm start</pre>
                   </div>
                 </template>
                 <p v-else class="hint">
-                  无需目标。对当前页面生成可见文字和刷新检查，不点击或提交表单。
+                  每站 1 条用例，检查主要文字及刷新后可见性，不点击或提交表单。
                 </p>
                 <label
                   >测试目标 · 可选<textarea
@@ -998,6 +1018,10 @@ npm start</pre>
                   />
                 </label>
                 <small
+                  ><span v-if="!blind"
+                    >仅 P0 / P1，{{
+                      chosen.length ? "批量每个 PR 最多 1 条" : "最多 2 条"
+                    }}。</span
                   >候选文字、选中的 PR 补丁及已配置的源码会交给个人
                   Agent。执行前需本人确认，确认后失败最多尝试 3
                   次。请使用可重复操作的测试数据。</small
@@ -1084,7 +1108,9 @@ npm start</pre>
                     class="primary"
                     @click="run(() => revise(current!))"
                   >
-                    调整并重新生成</button
+                    {{
+                      current.routineId ? "管理固定任务" : "调整并重新生成"
+                    }}</button
                   ><button
                     v-if="
                       ['queued', 'planning', 'review'].includes(current.status)

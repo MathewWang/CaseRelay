@@ -37,6 +37,7 @@ export type Task = {
   projectId?: string;
   created: number;
   goal: string;
+  routineId?: string;
   pr: number;
   batch?: string;
   by?: "merged" | "created";

@@ -291,13 +291,13 @@ export function attachWorker(
     if (task.status === "queued" || task.status === "planning") {
       if (task.status === "queued")
         await update("planning", "正在读取页面并生成方案");
-      const blind = !task.pr;
+      const blind = !task.pr && !task.routineId;
       const goal =
         task.goal ||
         (blind
           ? "检查主要标题和刷新后可见性"
           : "按 PR 变更检查相关流程及边界条件");
-      const scope = blind ? "盲测回归" : "#" + task.pr;
+      const scope = task.routineTitle || (blind ? "盲测回归" : "#" + task.pr);
       let proposal;
       try {
         proposal = await local("/generate", {
@@ -305,7 +305,8 @@ export function attachWorker(
           sites: task.sites,
           scope,
           blind,
-          prs: blind ? [] : [task.pr],
+          prs: task.pr ? [task.pr] : [],
+          caseLimit: task.batch ? 1 : 2,
         });
       } catch (e) {
         await update("blocked", e.message.slice(0, 160));

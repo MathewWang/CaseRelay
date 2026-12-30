@@ -1,0 +1,208 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from "vue";
+import { team, type Device, type Task } from "./client";
+type Routine = {
+  id: string;
+  title: string;
+  goal: string;
+  device: string;
+  projectId?: string;
+  project: string;
+  sites: string[];
+};
+const props = defineProps<{
+  targets: (Device & { key: string })[];
+  initial: string;
+}>();
+const emit = defineEmits<{ created: [task: Task]; bind: [] }>();
+const items = ref<Routine[]>([]),
+  busy = ref(false),
+  error = ref(""),
+  editing = ref(false);
+const key = ref(""),
+  title = ref(""),
+  goal = ref(""),
+  id = ref(""),
+  sites = ref<string[]>([]);
+const target = computed(() => props.targets.find((d) => d.key === key.value));
+function selectSites() {
+  sites.value = [...(target.value?.sites || [])];
+}
+function edit(r?: Routine) {
+  error.value = "";
+  id.value = r?.id || "";
+  title.value = r?.title || "";
+  goal.value = r?.goal || "";
+  key.value = r
+    ? r.device + "/" + (r.projectId || "")
+    : props.initial || props.targets[0]?.key || "";
+  sites.value = r ? [...r.sites] : [];
+  if (!r) selectSites();
+  editing.value = true;
+}
+function sample() {
+  title.value = "例行首页 Feed 回归";
+  goal.value =
+    "检查首页 Feed 首屏能展示内容，刷新后列表仍可见。打开第一条内容确认详情加载。仅浏览，不点赞、评论或发布。";
+  if (target.value?.sites.includes("web")) sites.value = ["web"];
+}
+async function act(fn: () => Promise<void>) {
+  if (busy.value) return;
+  busy.value = true;
+  error.value = "";
+  try {
+    await fn();
+  } catch (e) {
+    error.value = (e as Error).message;
+  } finally {
+    busy.value = false;
+  }
+}
+async function save() {
+  const d = target.value;
+  if (!d) return;
+  const saved = await team<Routine>("saveRoutine", {
+    id: id.value,
+    device: d.id,
+    projectId: d.projectId,
+    sites: sites.value,
+    title: title.value,
+    goal: goal.value,
+  });
+  items.value = [saved, ...items.value.filter((r) => r.id !== saved.id)];
+  editing.value = false;
+}
+async function remove(r: Routine) {
+  if (!confirm("删除「" + r.title + "」？已生成的团队任务和报告会保留。"))
+    return;
+  await team("deleteRoutine", { id: r.id });
+  items.value = items.value.filter((x) => x.id !== r.id);
+}
+async function trigger(id: string) {
+  emit("created", await team<Task>("triggerRoutine", { id }));
+}
+onMounted(() =>
+  act(async () => {
+    items.value = (await team<{ routines: Routine[] }>("routines")).routines;
+  }),
+);
+</script>
+<template>
+  <div class="body routines" :inert="busy">
+    <p class="hint">
+      模板仅自己可见。每次手动触发会生成新的团队任务，无需 PR。只生成 P0 / P1
+      核心用例，最多 2 条，确认后执行。
+    </p>
+    <p v-if="error" role="alert">{{ error }}</p>
+    <template v-if="!targets.length"
+      >请先关联执行项目。<button @click="emit('bind')">
+        执行设备
+      </button></template
+    >
+    <form v-else-if="editing" @submit.prevent="act(save)">
+      <div class="row between">
+        <h3>{{ id ? "编辑" : "新建" }}固定任务</h3>
+        <button v-if="!id" type="button" @click="sample">
+          使用首页 Feed 示例
+        </button>
+      </div>
+      <label
+        >任务名称<input
+          v-model.trim="title"
+          required
+          maxlength="60"
+          placeholder="例行首页 Feed 回归"
+      /></label>
+      <label
+        >执行项目<select v-model="key" @change="selectSites">
+          <option v-for="t in targets" :key="t.key" :value="t.key">
+            {{ t.project }} · {{ t.name }}
+          </option>
+        </select></label
+      >
+      <div v-if="target" class="row">
+        <label v-for="s in target.sites" :key="s"
+          ><input type="checkbox" v-model="sites" :value="s" />{{
+            s === "admin" ? "运营后台" : "Web"
+          }}</label
+        >
+      </div>
+      <p v-else>原项目已解除关联，请重新选择。</p>
+      <label
+        >回归目标<textarea
+          v-model.trim="goal"
+          required
+          rows="5"
+          maxlength="180"
+          placeholder="描述要检查的流程和预期结果"
+        />
+      </label>
+      <div class="row">
+        <button
+          type="button"
+          @click="
+            editing = false;
+            error = '';
+          "
+        >
+          取消</button
+        ><button
+          class="primary"
+          :disabled="!target || !title || !goal || !sites.length"
+        >
+          保存固定任务
+        </button>
+      </div>
+    </form>
+    <template v-else>
+      <button class="primary" @click="edit()">新建固定任务</button>
+      <p v-if="!items.length && !busy && !error">
+        还没有固定任务。新建时可以直接使用首页 Feed 示例。
+      </p>
+      <article v-for="r in items" :key="r.id">
+        <h3>{{ r.title }}</h3>
+        <small
+          >{{ r.project }} ·
+          {{
+            r.sites.map((s) => (s === "admin" ? "运营后台" : "Web")).join(" + ")
+          }}</small
+        >
+        <p>{{ r.goal }}</p>
+        <div class="row">
+          <button class="primary" @click="act(() => trigger(r.id))">
+            手动触发</button
+          ><button @click="edit(r)">编辑</button
+          ><button @click="act(() => remove(r))">删除</button>
+        </div>
+      </article>
+      <small
+        >触发后，测试目标、页面信息和已配置的源码会交给个人
+        Agent。任务和报告团队可见，失败最多尝试 3 次。</small
+      >
+    </template>
+  </div>
+</template>
+<style scoped>
+.routines,
+form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  align-items: stretch;
+}
+.routines > * {
+  flex-shrink: 0;
+}
+article {
+  border: 1px solid #dfe4f3;
+  border-radius: 12px;
+  padding: 16px;
+  overflow-wrap: anywhere;
+}
+h3 {
+  margin: 0 0 6px;
+}
+[role="alert"] {
+  color: #bf2135;
+}
+</style>

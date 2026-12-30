@@ -70,12 +70,19 @@ export const planningRoutes = {
           ? "已记住的路径"
           : "自动探索";
     const result = blind
-      ? await blindPlan(outline, agent, state.agent, d.goal)
+      ? await blindPlan(
+          outline,
+          agent,
+          state.agent,
+          d.goal,
+          d.caseLimit ? 1 : 3,
+        )
       : await agent.makePlan(
           state.agent,
           {
             demo,
             diffs,
+            caseLimit: d.caseLimit,
             scope: short(d.scope),
             goal: String(d.goal).slice(0, 1500),
           },

@@ -20,15 +20,25 @@ export function createPlanner({ invoke }) {
   }
   async function makePlan(a, d, outline) {
     const sites = Object.keys(outline);
+    const limit = [1, 2].includes(d.caseLimit) ? d.caseLimit : 0;
+    const priority = limit
+      ? { priority: { type: "string", enum: ["P0", "P1"] } }
+      : {};
     const schema = shape({
       summary: string,
       pending: {
         type: "array",
-        items: shape({ name: string, expected: string, needs: string }),
+        items: shape({
+          ...priority,
+          name: string,
+          expected: string,
+          needs: string,
+        }),
       },
       steps: {
         type: "array",
         items: shape({
+          ...priority,
           caseName: string,
           site: { type: "string", enum: sites },
           action: { type: "string", enum: Object.keys(actions) },
@@ -38,7 +48,7 @@ export function createPlanner({ invoke }) {
       },
     });
     const prompt =
-      `你是浏览器测试规划器。阅读 diffs 中每个 PR 的代码补丁，结合页面控件、目标和可选源码，按实际业务行为设计中文测试用例。caseName 是用例名，同一用例的连续步骤使用完全相同的名字，每个用例至少有一条预期结果验证。各用例尽量独立，从 open 开始并包含必要前置操作。避免重复有副作用的操作。优先覆盖变更的主路径、联动、取消及重置等相关边界。若有 PR，summary 说明代码变更、未覆盖项和原因。缺少登录或入口时指出前置条件，禁止仅用首页文字冒充业务功能验证。最多 40 步，每次 open 还需为该站点 navigation.route 中每个菜单预留一步，含导航总计不超过 ${maxSteps} 步。优先生成 2–4 条完整可运行的核心用例，至少一条正向 see 验证。仅操作用户目标明确要求的内容，不填账号密码，不支付。如果缺少权限、入口、控件或测试数据，仍要根据 PR 和目标设计待补充用例，放在 pending，每条写 name、expected 预期结果、needs 具体缺少的条件。不能执行时 steps 为空，pending 非空，不要编造选项或账号。已能执行的用例列为 steps。页面的 navigation.route 由系统自动重放，open 表示到达探查后的页面，不要重复添加导航点击。各站点为独立标签，先 open 再操作，open 总是打开提供的起始页面（可能为已登录的业务页面），reload 刷新。click 的 target 为页面精确按钮或链接文字，fill 的 target 为精确 placeholder 或标签、value 为要输入的内容。enter 在当前焦点按回车。see/absent 的 target 是预期显示/消失的页面文字。其他字段留空。不要选择器或代码，不要把描述当页面文字。跨端验证使用相同标题。summary 写测试意图及范围限制。\n` +
+      `你是浏览器测试规划器。阅读 diffs 中每个 PR 的代码补丁，结合页面控件、目标和可选源码，按实际业务行为设计中文测试用例。caseName 是用例名，同一用例的连续步骤使用完全相同的名字，每个用例至少有一条预期结果验证。各用例尽量独立，从 open 开始并包含必要前置操作。避免重复有副作用的操作。优先覆盖变更的主路径、联动、取消及重置等相关边界。若有 PR，summary 说明代码变更、未覆盖项和原因。缺少登录或入口时指出前置条件，禁止仅用首页文字冒充业务功能验证。最多 40 步，每次 open 还需为该站点 navigation.route 中每个菜单预留一步，含导航总计不超过 ${maxSteps} 步。${limit ? `只测 P0（核心流程不可用）和 P1（关键功能异常），优先 P0。最多 ${limit} 条独立完整用例，待补充也最多 ${limit} 条。不凑数，不测样式和低风险边界。每条从 open 开始并包含 see，同一条所有步骤 priority 一致。无 PR 时严格按目标验证，避免依赖动态内容的具体文案` : "优先生成 2–4 条完整可运行的核心用例"}，至少一条正向 see 验证。仅操作用户目标明确要求的内容，不填账号密码，不支付。如果缺少权限、入口、控件或测试数据，仍要根据 PR 和目标设计待补充用例，放在 pending，每条写 name、expected 预期结果、needs 具体缺少的条件。不能执行时 steps 为空，pending 非空，不要编造选项或账号。已能执行的用例列为 steps。页面的 navigation.route 由系统自动重放，open 表示到达探查后的页面，不要重复添加导航点击。各站点为独立标签，先 open 再操作，open 总是打开提供的起始页面（可能为已登录的业务页面），reload 刷新。click 的 target 为页面精确按钮或链接文字，fill 的 target 为精确 placeholder 或标签、value 为要输入的内容。enter 在当前焦点按回车。see/absent 的 target 是预期显示/消失的页面文字。其他字段留空。不要选择器或代码，不要把描述当页面文字。跨端验证使用相同标题。summary 写测试意图及范围限制。\n` +
       JSON.stringify({
         goal: d.goal,
         scope: d.scope,
@@ -66,7 +76,14 @@ export function createPlanner({ invoke }) {
   }
   function preparePlan(result, outline, d) {
     const sites = Object.keys(outline);
-    const pending = result.pending.slice(0, 20);
+    const limit = [1, 2].includes(d.caseLimit) ? d.caseLimit : 0;
+    const pending = limit
+      ? result.pending
+          .filter((x) => ["P0", "P1"].includes(x.priority))
+          .sort((a, b) => a.priority.localeCompare(b.priority))
+          .slice(0, limit)
+          .map((x) => ({ ...x, name: `[${x.priority}] ${x.name}` }))
+      : result.pending.slice(0, 20);
     const expanded = result.steps.flatMap((c) =>
       c.action === "open"
         ? [
@@ -83,7 +100,36 @@ export function createPlanner({ invoke }) {
     );
     let steps = [],
       planError = "";
-    if (expanded.length) {
+    if (limit) {
+      // Rank and validate whole cases so a dropped setup can never affect another case.
+      const seen = new Set();
+      const groups = groupCases(expanded)
+        .map((g) => expanded.slice(g.start, g.end))
+        .sort((a, b) =>
+          String(a[0].priority).localeCompare(String(b[0].priority)),
+        );
+      for (const part of groups) {
+        const { priority, caseName } = part[0];
+        if (
+          !["P0", "P1"].includes(priority) ||
+          seen.has(caseName) ||
+          part.some((s) => s.action !== "menu" && s.priority !== priority)
+        )
+          continue;
+        try {
+          const valid = validate(
+            part.map((s) => ({ ...s, caseName: `[${priority}] ${caseName}` })),
+            sites,
+          );
+          if (steps.length + valid.length > maxSteps) continue;
+          steps.push(...valid);
+          seen.add(caseName);
+          if (seen.size === limit) break;
+        } catch (e) {
+          planError = e.message;
+        }
+      }
+    } else if (expanded.length) {
       try {
         steps = validate(expanded, sites);
       } catch (e) {

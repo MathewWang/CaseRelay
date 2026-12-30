@@ -105,3 +105,36 @@ test("a missing visible check gets one bounded repair, no fabricated assertion",
   assert.equal(r.steps.length, 2);
   assert.throws(() => validate([open], ["web"]), /缺少可见性/);
 });
+test("team plans rank independent P0/P1 cases and limit pending and daily scope", async () => {
+  const pair = (priority, caseName) =>
+    [open, see].map((step) => ({ ...step, priority, caseName }));
+  const agent = createPlanner({
+    invoke: async () => ({
+      steps: [
+        ...pair("P2", "style"),
+        ...pair("P1", "detail"),
+        ...pair("P0", "feed"),
+        ...pair("P1", "more"),
+        ...pair("P0", "feed"),
+      ],
+      pending: ["P2", "P1", "P0"].map((priority) => ({
+        priority,
+        name: "data",
+      })),
+    }),
+  });
+  for (const caseLimit of [1, 2]) {
+    const plan = await agent.makePlan(
+      {},
+      { demo: true, caseLimit },
+      { web: { navigation: { route: ["home"] } } },
+    );
+    assert.equal(plan.steps.length, 3 * caseLimit);
+    assert.deepEqual(
+      [...new Set(plan.steps.map((x) => x.caseName))],
+      ["[P0] feed", "[P1] detail"].slice(0, caseLimit),
+    );
+    assert.equal(plan.pending.length, caseLimit);
+    assert.equal(plan.pending[0].name, "[P0] data");
+  }
+});

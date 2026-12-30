@@ -37,11 +37,20 @@ try {
   await page.addInitScript(() => {
     sessionStorage.setItem("caserelay-id", "test");
   });
-  let submission;
+  let submission, routine;
   let authorizations = 0,
     expired = false;
   await page.route("**/*", async (route) => {
     const path = new URL(route.request().url()).pathname;
+    if (path === "/team") {
+      const body = route.request().postDataJSON();
+      if (body.action === "routines")
+        return route.fulfill({ json: { routines: [] } });
+      if (body.action === "saveRoutine") {
+        routine = body;
+        return route.fulfill({ json: { ...body, id: "feed" } });
+      }
+    }
     if (path === "/pair/authorize") authorizations++;
     if (path === "/github" && expired) {
       expired = false;
@@ -87,6 +96,19 @@ try {
     return route.abort();
   });
   await page.goto(origin);
+  for (const text of [
+    "固定任务",
+    "新建固定任务",
+    "使用首页 Feed 示例",
+    "保存固定任务",
+  ])
+    await page.getByText(text, { exact: true }).click();
+  await page.getByText("手动触发", { exact: true }).waitFor();
+  assert.equal(routine.title, "例行首页 Feed 回归");
+  assert.equal(routine.device, "test");
+  assert.deepEqual(routine.sites, ["web"]);
+  await page.locator(".drawer .head button").click();
+
   await page.getByText(blocked.title, { exact: true }).click();
   await page.getByText(/方案未通过步骤校验/).waitFor();
   await page.getByText("调整并重新生成", { exact: true }).click();

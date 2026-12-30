@@ -253,3 +253,18 @@ test("one device keeps both project bindings and its limit after restart", async
   assert.equal(project.name, "beta");
   await next.app.close();
 });
+
+test("team blind checks retain one refresh case per site", async () => {
+  const data = await blindPlan(
+    { web: { text: "首页推荐\n详情" }, admin: { text: "运营配置\n列表" } },
+    { pickLandmarks: async () => [] },
+    {},
+    "",
+    1,
+  );
+  assert.deepEqual(
+    data.steps.filter((x) => x.action === "open").map((x) => x.site),
+    ["web", "admin"],
+  );
+  assert.equal(data.steps.filter((x) => x.action === "reload").length, 2);
+});

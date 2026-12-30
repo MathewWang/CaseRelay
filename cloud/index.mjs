@@ -108,6 +108,7 @@ const statuses = {
 const publicDevice = ({ digest, ...d }) => d;
 const evidenceKey = (id, n) => "evidence/" + id + "/" + n + ".png";
 async function team(user, name, b) {
+  const routines = "routines/" + user;
   switch (b.action) {
     case "list":
       check(!b.batch || /^\d{13}-[a-f0-9]{24}$/.test(b.batch));
@@ -144,8 +145,25 @@ async function team(user, name, b) {
       );
       return {};
     }
+    case "routines":
+      return { routines: await list(routines, 10000) };
+    case "deleteRoutine": {
+      check(typeof b.id === "string" && b.id);
+      await db.send(
+        new DeleteItemCommand({ TableName, Key: key(routines, b.id) }),
+      );
+      return {};
+    }
+    case "triggerRoutine":
+    case "saveRoutine":
     case "createDay":
     case "create": {
+      const trigger = b.action === "triggerRoutine";
+      const save = b.action === "saveRoutine";
+      const routine =
+        trigger || (save && b.id) ? await get(routines, b.id) : undefined;
+      if (trigger || (save && b.id)) check(routine, "固定任务不存在，请刷新");
+      if (trigger) b = { ...routine, action: "triggerRoutine" };
       const d = await get("devices", b.device);
       check(d && d.owner === user);
       const target = b.projectId
@@ -159,6 +177,31 @@ async function team(user, name, b) {
       );
       const sites = target.sites.filter((k) => b.sites?.includes(k));
       check(sites.length, "请选择站点");
+      if (trigger)
+        check(
+          sites.length === routine.sites.length,
+          "站点已变更，请编辑固定任务",
+        );
+      if (save) {
+        const title = short(b.title),
+          goal = short(b.goal);
+        check(
+          title && goal && title.length <= 60 && b.goal.length <= 180,
+          "请填写名称（最多 60 字）和目标（最多 180 字）",
+        );
+        const id = routine?.id || Date.now() + "-" + randomUUID();
+        const item = {
+          id,
+          title,
+          goal,
+          device: d.id,
+          projectId: target.projectId,
+          project: target.project,
+          sites,
+        };
+        await put(routines, id, item, routine);
+        return item;
+      }
       const makeTask = (pr, id, created) => ({
         id,
         created,
@@ -170,7 +213,13 @@ async function team(user, name, b) {
         sites,
         pr,
         goal: short(b.goal),
-        title: target.project + " · " + (pr ? "PR #" + pr : "盲测回归"),
+        ...(trigger
+          ? { routineId: routine.id, routineTitle: routine.title }
+          : {}),
+        title:
+          target.project +
+          " · " +
+          (trigger ? routine.title : pr ? "PR #" + pr : "盲测回归"),
         status: "queued",
       });
       if (b.action === "createDay") {

@@ -20,7 +20,7 @@ export function validateBlind(plan) {
   }
   return plan;
 }
-export async function blindPlan(outline, agent, config, focus) {
+export async function blindPlan(outline, agent, config, focus, limit = 3) {
   const candidates = {};
   const pending = [];
   for (const [site, page] of Object.entries(outline)) {
@@ -69,7 +69,10 @@ export async function blindPlan(outline, agent, config, focus) {
           .filter((x) => x?.site === site && options.includes(x.target))
           .map((x) => x.target)
       : [];
-    const targets = [...new Set(chosen.length ? chosen : options)].slice(0, 3);
+    const targets = [...new Set(chosen.length ? chosen : options)].slice(
+      0,
+      limit,
+    );
     if (!chosen.length) fallback = true;
     for (const [i, target] of targets.entries()) {
       const caseName = site + " · " + target;
@@ -86,7 +89,7 @@ export async function blindPlan(outline, agent, config, focus) {
   return {
     summary:
       (fallback ? "部分检查使用本机规则选择文字。" : "") +
-      "从当前页面提取可见文字作为本次基线，每站最多三项。只打开、刷新和验证，不覆盖提交、修改数据或历史版本差异。",
+      `从当前页面提取可见文字作为本次基线，每站最多 ${limit} 项。只打开、刷新和验证，不覆盖提交、修改数据或历史版本差异。`,
     steps: steps.length
       ? validateBlind(validate(steps, Object.keys(outline)))
       : [],
