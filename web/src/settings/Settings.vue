@@ -4,6 +4,9 @@ import { api } from "../api";
 import { state, panel, update, close, note } from "../workspace";
 import Drawer from "../shared/Drawer.vue";
 import Accounts from "./Accounts.vue";
+const setupDevice =
+  location.hash === "#device" && !state.value.env.web && !state.value.env.admin;
+const firstName = ref(state.value.name === "默认项目" ? "" : state.value.name);
 const sites = ["web", "admin"] as const;
 const rename = panel.value === "rename";
 const name = ref(rename ? state.value.name : ""),
@@ -44,7 +47,17 @@ async function save() {
     !confirm("修改网址会清除变更站点的测试账号会话，是否继续？")
   )
     return;
+  if (setupDevice) {
+    if (!env.value.web.trim() && !env.value.admin.trim())
+      return note("请填写至少一个测试地址");
+    if (firstName.value.trim() && firstName.value.trim() !== state.value.name)
+      update(await api("projects/rename", { name: firstName.value }));
+  }
   update(await api("settings", env.value));
+  if (setupDevice) {
+    panel.value = "device";
+    return;
+  }
   close();
   note("已保存在本机");
 }
@@ -130,8 +143,9 @@ onMounted(async () => {
   >
   <Drawer v-else-if="panel === 'agent'" title="配置本地 Agent"
     ><div class="hint row">
-      <span class="grow">{{ connection }}</span
-      ><button @click="probe">测试连接</button>
+      <span class="grow">{{ connection }}</span><button @click="probe">
+        测试连接
+      </button>
     </div>
     <label>Agent 名称<input id="agentName" v-model="agent.name" /></label>
     <label
@@ -164,10 +178,22 @@ onMounted(async () => {
       ><button class="primary" @click="saveAgent">保存 Agent</button></template
     ></Drawer
   >
-  <Drawer v-else title="项目设置">
-    <div class="item">
-      <b class="grow">{{ state.name }}</b
-      ><button @click="panel = 'rename'">重命名</button>
+  <Drawer v-else :title="setupDevice ? '第 1 步 · 配置测试项目' : '项目设置'">
+    <template v-if="setupDevice">
+      <p class="hint">
+        请填写一个你有权测试的站点。地址保存在这台电脑，下一步授权工作区连接本机。
+      </p>
+      <label
+        >项目名称<input
+          v-model="firstName"
+          maxlength="48"
+          placeholder="默认项目"
+      /></label>
+    </template>
+    <div v-else class="item">
+      <b class="grow">{{ state.name }}</b><button @click="panel = 'rename'">
+        重命名
+      </button>
     </div>
     <h3>固定测试地址</h3>
     <p>填写允许测试的站点，可只填一个。AI 测试可复用手动登录的会话。</p>
@@ -209,7 +235,9 @@ onMounted(async () => {
     >
     <p v-else class="hint">保存网址后，重新打开项目设置可添加测试账号。</p>
     <template #footer
-      ><button class="primary" @click="save">保存配置</button></template
+      ><button class="primary" @click="save">
+        {{ setupDevice ? "保存并继续" : "保存配置" }}
+      </button></template
     >
   </Drawer>
 </template>

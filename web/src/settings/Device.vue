@@ -2,6 +2,7 @@
 import { onMounted, ref } from "vue";
 import Drawer from "../shared/Drawer.vue";
 import { cloud, request, runner } from "../connection";
+import { state, panel } from "../workspace";
 import { api } from "../api";
 const status = ref<{ origin: string; active: boolean }>();
 const agent = ref("正在检测 Codex…");
@@ -23,7 +24,9 @@ onMounted(refresh);
 </script>
 <template>
   <Drawer title="执行设备">
-    <h3>本机 Runner · 已连接</h3>
+    <h3>第 2 步 · 授权本机 Agent</h3>
+    <p>{{ state.name }} · 本机 Runner 已启动</p>
+    <button @click="panel = 'settings'">项目设置与站点登录</button>
     <p>{{ agent }}</p>
     <p>
       测试在本机 Chrome 中串行执行。请保持 Runner
@@ -41,7 +44,9 @@ onMounted(refresh);
       <h3>AWS 工作区</h3>
       <p>{{ status.origin }}</p>
       <p>
-        授权后，云端页面可列出项目和 PR。登录后确认关联项目，Runner 将持续领取该账号的任务。仅连接你信任的工作区。
+        授权后将返回工作区，请允许 Chrome
+        访问本地网络，再点击「确认关联项目」。登录后确认关联项目，Runner
+        将持续领取该账号的任务。仅连接你信任的工作区。
       </p>
       <button class="primary" @click="launch">关联并打开云端工作区</button>
       <button v-if="status.active" @click="revoke">断开云端连接</button>

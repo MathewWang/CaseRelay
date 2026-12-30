@@ -50,7 +50,9 @@ let poll: number;
 onMounted(async () => {
   window.addEventListener("keydown", escape);
   await sync();
-  if (location.hash === "#device") panel.value = "device";
+  if (location.hash === "#device")
+    panel.value =
+      state.value.env.web || state.value.env.admin ? "device" : "settings";
   hasReview.value = !!sessionStorage.getItem(reviewKey.value);
   const params = new URLSearchParams(location.hash.slice(1));
   if (params.get("pr") && state.value.env.repo && state.value.env.admin)

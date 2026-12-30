@@ -37,7 +37,11 @@ export function attachPairing(app, { base, dir, origin = consoleOrigin(dir) }) {
     }
     if (req.method === "POST")
       assert(req.headers["content-type"] === "application/json");
-    if (req.method === "POST" && req.url === "/pair/redeem") return;
+    if (
+      req.method === "POST" &&
+      ["/pair/redeem", "/pair/ready"].includes(req.url)
+    )
+      return;
     if (!active() || req.headers.authorization !== "Bearer " + session.key)
       return res.code(401).send({ error: "请重新关联本机 Agent" });
     if (
@@ -48,6 +52,9 @@ export function attachPairing(app, { base, dir, origin = consoleOrigin(dir) }) {
       return res.code(403).send({ error: "只能从本机访问此操作" });
   });
   app.options("/*", async (req, res) => res.code(204).send());
+  app.post("/pair/ready", async () => ({
+    ready: !!origin && fs.existsSync(dir + "/team.json"),
+  }));
   app.post("/pair/status", async (req) => {
     local(req);
     return { origin, active: active() || fs.existsSync(dir + "/binding.json") };

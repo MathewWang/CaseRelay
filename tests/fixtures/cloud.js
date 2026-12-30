@@ -25,7 +25,6 @@ export async function cloudSmoke(p, b, dir) {
     await signIn(p, process.env.CASE_MEMBER);
     assert.equal(new URL(p.url()).origin, origin);
     assert.equal(new URL(p.url()).hash, "");
-    await click("执行设备");
     await p.locator(".body input[type=checkbox]").check();
     await click("确认关联项目");
     await p.locator(".drawer").waitFor({ state: "hidden" });

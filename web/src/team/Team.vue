@@ -105,11 +105,33 @@ async function refresh() {
     if (id === current.value?.id) current.value = detail;
   }
 }
+const returning = location.hash.startsWith("#pair=");
+const setupError = ref("");
+const workspaceOrigin = location.origin;
+async function openRunner() {
+  setupError.value = "";
+  try {
+    const result = await fetch(runner + "/pair/ready", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+      credentials: "omit",
+      redirect: "error",
+      signal: AbortSignal.timeout(4500),
+    });
+    if (!result.ok || !(await result.json()).ready) throw Error();
+    location.assign(runner + "/#device");
+  } catch {
+    setupError.value =
+      "没有连接到本机 Runner。请确认它已启动，且 Chrome 允许此网站访问本地网络。";
+  }
+}
 let timer: number;
 onMounted(async () => {
   await run(async () => {
     await init();
     ready.value = true;
+    if (returning) drawer.value = "bind";
     if (signedIn.value) await refresh();
   });
   timer = window.setInterval(async () => {
@@ -359,7 +381,7 @@ async function readPR() {
           </div>
           <div class="body" :inert="busy">
             <template v-if="drawer === 'bind'">
-              <h3>我的设备</h3>
+              <h3 v-if="mine.length">我的设备</h3>
               <div v-for="d in mine" :key="d.id" class="item">
                 <div class="grow">
                   <b>{{ d.project }} · {{ live(d) ? "在线" : "离线" }}</b
@@ -370,19 +392,45 @@ async function readPR() {
                 </div>
                 <button @click="run(() => revoke(d.id))">解除绑定</button>
               </div>
-              <div v-if="!local" class="hint">
+              <div v-if="!local">
+                <h3>连接这台电脑</h3>
                 <p>
-                  {{
-                    pairingError ||
-                    "在发起测试的电脑上启动 Runner，在本机执行设备页关联工作区。"
-                  }}
+                  测试由这台电脑上的 Codex 和 Chrome 执行。只查看报告无需连接。
                 </p>
-                <a :href="runner + '/#device'" rel="noreferrer"
-                  >打开本机设备页</a
-                >
+                <ol>
+                  <li>打开本机配置，填写项目名称和测试地址。</li>
+                  <li>授权本机 Agent，允许浏览器访问本地网络。</li>
+                  <li>返回这里确认关联项目。</li>
+                </ol>
+                <p v-if="setupError || pairingError" class="hint err">
+                  {{ setupError || pairingError }}
+                </p>
+                <button class="primary" @click="run(openRunner)">
+                  {{ setupError ? "重新检测" : "打开本机配置" }}
+                </button>
+                <details :open="!!setupError">
+                  <summary>首次安装或启动 Runner</summary>
+                  <p>
+                    安装 Node.js 22.13+、Git 和
+                    Chrome。首次在终端运行以下命令，保持窗口打开，再回到这里重试。
+                  </p>
+                  <pre style="white-space: pre-wrap; overflow-wrap: anywhere">
+git clone https://github.com/MathewWang/CaseRelay.git
+cd CaseRelay
+npm ci
+npm run connect -- {{ workspaceOrigin }}
+npm start</pre>
+                  <p>
+                    已安装并配置过工作区时，只需在项目目录运行 npm start。PR
+                    测试还需要登录 Codex 和 GitHub CLI。
+                  </p>
+                  <a :href="runner + '/#device'" rel="noreferrer"
+                    >手动打开本机设备页</a
+                  >
+                </details>
               </div>
               <template v-else
-                ><h3>关联本机项目</h3>
+                ><h3>第 3 步 · 确认关联项目</h3>
                 <select
                   :value="local.id"
                   @change="
@@ -398,6 +446,17 @@ async function readPR() {
                     {{ p.name }}
                   </option>
                 </select>
+                <p v-if="!local.env.web && !local.env.admin" class="hint">
+                  <a
+                    :href="
+                      runner +
+                      '/?project=' +
+                      encodeURIComponent(local.id) +
+                      '#device'
+                    "
+                    >请先配置测试地址</a
+                  >
+                </p>
                 <p>
                   工作区会保存项目名称、仓库、测试目标、步骤和文字报告。只同步新建的团队任务。每台
                   Runner 同时绑定一个项目，重新绑定会替换旧连接。
@@ -408,7 +467,11 @@ async function readPR() {
                 >
                 <small>截图可能包含业务数据。请确认团队成员均有权查看。</small>
                 <p>
-                  <button class="primary" @click="run(bind)">
+                  <button
+                    class="primary"
+                    :disabled="!local.env.web && !local.env.admin"
+                    @click="run(bind)"
+                  >
                     确认关联项目
                   </button>
                 </p></template
