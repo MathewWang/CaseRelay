@@ -10,6 +10,18 @@ const device = {
   sites: ["web"],
   seen: Date.now(),
 };
+const blocked = {
+  id: "trial",
+  owner: "member",
+  device: device.id,
+  title: "Sample PR #42",
+  pr: 42,
+  sites: ["web"],
+  created: Date.now(),
+  goal: "检查筛选",
+  status: "blocked",
+  report: { pending: [{ name: "检查执行步骤", needs: "缺少可见性验证" }] },
+};
 const refs = [
   "#10079 Short title",
   "#10078 feat(web): " +
@@ -30,7 +42,10 @@ try {
     const path = new URL(route.request().url()).pathname;
     const responses = {
       "/config.json": { api: origin },
-      "/team": { user: "member", devices: [device], tasks: [] },
+      "/team":
+        path === "/team" && route.request().postDataJSON().action === "detail"
+          ? blocked
+          : { user: "member", devices: [device], tasks: [blocked] },
       "/team/project": { id: "default", name: "Sample" },
       "/team/wake": { device: "test" },
       "/github": refs,
@@ -47,7 +62,11 @@ try {
     return route.abort();
   });
   await page.goto(origin);
-  await page.getByText("新建任务", { exact: true }).click();
+  await page.getByText(blocked.title, { exact: true }).click();
+  await page.getByText(/方案未通过步骤校验/).waitFor();
+  await page.getByText("调整并重新生成", { exact: true }).click();
+  assert.equal(await page.getByPlaceholder("PR 编号").inputValue(), "42");
+  assert.equal(await page.locator(".body textarea").inputValue(), blocked.goal);
   await page.getByText("读取 PR", { exact: true }).click();
   const rows = page.locator(".pr-option");
   await rows.first().waitFor();

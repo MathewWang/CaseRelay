@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, onMounted, onUnmounted, watch } from "vue";
+import { nextTick, computed, ref, onMounted, onUnmounted, watch } from "vue";
 import {
   Layers,
   Cloud,
@@ -312,6 +312,29 @@ function openTask() {
   sites.value = device.value?.sites.slice() || [];
   blind.value = !device.value?.repo;
   drawer.value = "task";
+}
+async function revise(t: Task) {
+  const match = targets.value.find(
+    (p) => p.id === t.device && (!t.projectId || p.projectId === t.projectId),
+  );
+  if (!match) throw Error("原设备已解除关联，请在新建任务中选择可用项目");
+  selected.value = match.key;
+  await nextTick();
+  openTask();
+  sites.value = t.sites.filter((s) => match.sites.includes(s));
+  pr.value = t.pr ? String(t.pr) : "";
+  blind.value = !t.pr;
+  goal.value = t.goal;
+}
+function progressText(t: Task) {
+  const validation = t.report?.pending?.find((p) => p.name === "检查执行步骤");
+  if (t.status === "blocked" && validation)
+    return (
+      "方案未通过步骤校验，尚未执行。" +
+      validation.needs +
+      "。可调整目标后重新生成。"
+    );
+  return t.progress || "已加入云端队列，等待本机领取。";
 }
 async function create() {
   if (!sites.value.length) throw Error("请至少选择一个站点");
@@ -750,7 +773,7 @@ npm start</pre>
                 {{ labels[current.status] }}
               </p>
               <div class="hint">
-                {{ current.progress || "已加入云端队列，等待本机领取。" }}
+                {{ progressText(current) }}
               </div>
               <p>{{ current.goal }}</p>
               <p>{{ current.report?.summary }}</p>
@@ -758,9 +781,21 @@ npm start</pre>
                 #{{ c.number }} {{ c.title }} · {{ c.sha.slice(0, 8) }} ·
                 部署版本未核实
               </p>
-              <p v-for="c in current.report?.pending" :key="c.name">
-                {{ c.name }} · 待补充 · {{ c.needs }}
-              </p>
+              <details
+                v-if="current.report?.pending?.length"
+                :key="current.id"
+                :open="current.status === 'blocked'"
+              >
+                <summary>
+                  待补充 {{ current.report.pending.length }} 项 · 本次不执行
+                </summary>
+                <p v-for="(c, i) in current.report.pending" :key="i">
+                  <b>{{ c.name }}</b> · {{ c.needs }}
+                </p>
+              </details>
+              <h3 v-if="current.status === 'review'">
+                可执行步骤（{{ current.report?.steps?.length }}）
+              </h3>
               <div
                 class="item"
                 v-for="(c, i) in current.report?.cases"
@@ -802,6 +837,12 @@ npm start</pre>
             <template v-if="drawer === 'detail' && current"
               ><button @click="run(refresh)">刷新结果</button>
               <template v-if="current.owner === board.user"
+                ><button
+                  v-if="current.status === 'blocked'"
+                  class="primary"
+                  @click="run(() => revise(current!))"
+                >
+                  调整并重新生成</button
                 ><button
                   v-if="
                     ['queued', 'planning', 'review'].includes(current.status)

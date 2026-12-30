@@ -1,5 +1,6 @@
 import { sources } from "./config.js";
-import { actions, validate } from "../domain/plan.js";
+import { groupCases } from "../domain/cases.js";
+import { actions, validate, maxSteps } from "../domain/plan.js";
 const shape = (properties) => ({
   type: "object",
   required: Object.keys(properties),
@@ -36,18 +37,35 @@ export function createPlanner({ invoke }) {
         }),
       },
     });
-    const result = await invoke(
-      a,
-      `你是浏览器测试规划器。阅读 diffs 中每个 PR 的代码补丁，结合页面控件、目标和可选源码，按实际业务行为设计中文测试用例。caseName 是用例名，同一用例的连续步骤使用完全相同的名字，每个用例至少有一条预期结果验证。各用例尽量独立，从 open 开始并包含必要前置操作。避免重复有副作用的操作。优先覆盖变更的主路径、联动、取消及重置等相关边界。若有 PR，summary 说明代码变更、未覆盖项和原因。缺少登录或入口时指出前置条件，禁止仅用首页文字冒充业务功能验证。最多40步，至少一条正向 see 验证。仅操作用户目标明确要求的内容，不填账号密码，不支付。如果缺少权限、入口、控件或测试数据，仍要根据 PR 和目标设计待补充用例，放在 pending，每条写 name、expected 预期结果、needs 具体缺少的条件。不能执行时 steps 为空，pending 非空，不要编造选项或账号。已能执行的用例列为 steps。页面的 navigation.route 由系统自动重放，open 表示到达探查后的页面，不要重复添加导航点击。各站点为独立标签，先 open 再操作，open 总是打开提供的起始页面（可能为已登录的业务页面），reload 刷新。click 的 target 为页面精确按钮或链接文字，fill 的 target 为精确 placeholder 或标签、value 为要输入的内容。enter 在当前焦点按回车。see/absent 的 target 是预期显示/消失的页面文字。其他字段留空。不要选择器或代码，不要把描述当页面文字。跨端验证使用相同标题。summary 写测试意图及范围限制。\n` +
-        JSON.stringify({
-          goal: d.goal,
-          scope: d.scope,
-          diffs: d.diffs || [],
-          pages: outline,
-          source: d.demo ? {} : sources(a),
-        }),
-      schema,
-    );
+    const prompt =
+      `你是浏览器测试规划器。阅读 diffs 中每个 PR 的代码补丁，结合页面控件、目标和可选源码，按实际业务行为设计中文测试用例。caseName 是用例名，同一用例的连续步骤使用完全相同的名字，每个用例至少有一条预期结果验证。各用例尽量独立，从 open 开始并包含必要前置操作。避免重复有副作用的操作。优先覆盖变更的主路径、联动、取消及重置等相关边界。若有 PR，summary 说明代码变更、未覆盖项和原因。缺少登录或入口时指出前置条件，禁止仅用首页文字冒充业务功能验证。最多 40 步，每次 open 还需为该站点 navigation.route 中每个菜单预留一步，含导航总计不超过 ${maxSteps} 步。优先生成 2–4 条完整可运行的核心用例，至少一条正向 see 验证。仅操作用户目标明确要求的内容，不填账号密码，不支付。如果缺少权限、入口、控件或测试数据，仍要根据 PR 和目标设计待补充用例，放在 pending，每条写 name、expected 预期结果、needs 具体缺少的条件。不能执行时 steps 为空，pending 非空，不要编造选项或账号。已能执行的用例列为 steps。页面的 navigation.route 由系统自动重放，open 表示到达探查后的页面，不要重复添加导航点击。各站点为独立标签，先 open 再操作，open 总是打开提供的起始页面（可能为已登录的业务页面），reload 刷新。click 的 target 为页面精确按钮或链接文字，fill 的 target 为精确 placeholder 或标签、value 为要输入的内容。enter 在当前焦点按回车。see/absent 的 target 是预期显示/消失的页面文字。其他字段留空。不要选择器或代码，不要把描述当页面文字。跨端验证使用相同标题。summary 写测试意图及范围限制。\n` +
+      JSON.stringify({
+        goal: d.goal,
+        scope: d.scope,
+        diffs: d.diffs || [],
+        pages: outline,
+        source: d.demo ? {} : sources(a),
+      });
+    const result = await invoke(a, prompt, schema);
+    const plan = preparePlan(result, outline, d);
+    if (!result.steps.length || plan.steps.length) return plan;
+    // One bounded repair on the same snapshot. Never repeat browser actions here.
+    try {
+      const retry = await invoke(
+        a,
+        "上一次方案未通过校验。请仅生成一到两个可独立执行的核心用例，总计最多 20 步。每个用例从 open 开始，至少含一个验证实际业务结果的 see。没有可验证条件就返回待补充。\n" +
+          prompt,
+        schema,
+      );
+      const repaired = preparePlan(retry, outline, d);
+      if (repaired.steps.length) return repaired;
+    } catch {
+      /* Preserve the specific validation error. */
+    }
+    return plan;
+  }
+  function preparePlan(result, outline, d) {
+    const sites = Object.keys(outline);
     const pending = result.pending.slice(0, 20);
     const expanded = result.steps.flatMap((c) =>
       c.action === "open"
@@ -63,16 +81,32 @@ export function createPlanner({ invoke }) {
           ]
         : [c],
     );
-    let steps = [];
+    let steps = [],
+      planError = "";
     if (expanded.length) {
       try {
         steps = validate(expanded, sites);
       } catch (e) {
-        pending.push({
-          name: "检查执行步骤",
-          expected: result.summary,
-          needs: e.message,
-        });
+        planError = e.message;
+        // Once a case has been omitted, only resume at a self-contained case.
+        // Never truncate a case or reuse state from skipped steps.
+        let gap = false;
+        for (const g of groupCases(expanded)) {
+          const part = expanded.slice(g.start, g.end);
+          try {
+            if (gap) validate(part, sites);
+            if (!part.some((c) => ["see", "absent"].includes(c.action)))
+              throw Error("用例缺少结果验证");
+            steps = validate([...steps, ...part], sites);
+          } catch (err) {
+            gap = true;
+            pending.push({
+              name: g.name,
+              expected: "完整执行该用例",
+              needs: err.message,
+            });
+          }
+        }
       }
     }
     if (!steps.length && !pending.length)
@@ -81,7 +115,12 @@ export function createPlanner({ invoke }) {
         expected: d.goal,
         needs: result.summary,
       });
-    return { summary: result.summary, steps, pending };
+    return {
+      summary: result.summary,
+      steps,
+      pending,
+      ...(planError && !steps.length ? { planError } : {}),
+    };
   }
   async function analyze(a, r) {
     return (

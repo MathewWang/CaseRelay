@@ -53,3 +53,55 @@ test("a PR changing during pagination must be re-read", async () => {
     /更新/,
   );
 });
+
+test("navigation overflow keeps whole cases and lists deferred cases", async () => {
+  const steps = Array.from({ length: 13 }, (_, i) =>
+    [open, see].map((s) => ({ ...s, caseName: "case" + i })),
+  ).flat();
+  const planner = createPlanner({
+    invoke: async () => ({ steps, summary: "test", pending: [] }),
+  });
+  const r = await planner.makePlan(
+    {},
+    { demo: true },
+    { web: { navigation: { route: ["menu1", "menu2"] } } },
+  );
+  assert.equal(r.steps.length, 48);
+  assert.equal(r.steps.at(-1).action, "see");
+  assert.equal(r.pending.length, 1);
+  assert.equal(r.pending[0].name, "case12");
+  assert.match(r.pending[0].needs, /52 步/);
+  assert.deepEqual(validate(r.steps, ["web"]), r.steps);
+});
+test("an invalid case cannot supply setup for later cases", async () => {
+  const steps = [
+    { ...open, caseName: "bad" },
+    { ...see, action: "fill", target: "密码", caseName: "bad" },
+    { ...see, caseName: "bad" },
+    { ...see, caseName: "dependent" },
+    open,
+    see,
+  ];
+  const r = await createPlanner({
+    invoke: async () => ({ steps, summary: "", pending: [] }),
+  }).makePlan({}, { demo: true }, { web: {} });
+  assert.equal(r.steps.length, 2);
+  assert.deepEqual(
+    r.pending.map((c) => c.name),
+    ["bad", "dependent"],
+  );
+});
+test("a missing visible check gets one bounded repair, no fabricated assertion", async () => {
+  let calls = 0;
+  const planner = createPlanner({
+    invoke: async () => ({
+      steps: ++calls === 1 ? [open] : [open, see],
+      pending: [],
+      summary: "",
+    }),
+  });
+  const r = await planner.makePlan({}, { demo: true }, { web: {} });
+  assert.equal(calls, 2);
+  assert.equal(r.steps.length, 2);
+  assert.throws(() => validate([open], ["web"]), /缺少可见性/);
+});

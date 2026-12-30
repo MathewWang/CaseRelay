@@ -37,6 +37,7 @@ export type Task = {
   projectId?: string;
   created: number;
   goal: string;
+  pr: number;
   status: string;
   progress?: string;
   sites: string[];

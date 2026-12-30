@@ -320,7 +320,15 @@ export function attachWorker(
         steps: steps.map((s) => s.site + " · " + s.caseName + " · " + s.label),
       };
       if (!steps.length) {
-        await update("blocked", "请补充登录或测试条件", report);
+        const reason = proposal.needsLogin?.length
+          ? "请先登录" +
+            proposal.needsLogin
+              .map((k) => (k === "admin" ? "运营后台" : "Web"))
+              .join("、") +
+            "，再重新生成"
+          : proposal.planError ||
+            "暂无可执行用例，请根据待补充项调整测试目标或数据";
+        await update("blocked", reason, report);
         return;
       }
       fs.writeFileSync(
@@ -334,7 +342,13 @@ export function attachWorker(
         }),
         { mode: 0o600 },
       );
-      await update("review", "等待发起人确认", report);
+      await update(
+        "review",
+        pending.length
+          ? `可审阅 ${steps.length} 步，另有 ${pending.length} 项待补充，不影响本次执行`
+          : "等待发起人确认",
+        report,
+      );
       return;
     }
     if (task.status === "approved") {

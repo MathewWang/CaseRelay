@@ -1,4 +1,5 @@
 import { assert as ensure } from "../domain/validation.js";
+export const maxSteps = 48;
 export const actions = {
   open: "打开站点",
   reload: "刷新页面",
@@ -10,11 +11,14 @@ export const actions = {
 };
 export function validate(steps, sites) {
   const seen = new Set();
+  ensure(Array.isArray(steps), "测试步骤格式无效");
   ensure(
-    Array.isArray(steps) &&
-      steps.length <= 48 &&
-      steps.some((c) => c.action === "see"),
-    "方案需包含可见性验证且不超过 48 步",
+    steps.length <= maxSteps,
+    `含菜单导航共 ${steps.length} 步，超过单次 ${maxSteps} 步上限，请缩小测试范围`,
+  );
+  ensure(
+    steps.some((c) => c.action === "see"),
+    "方案缺少可见性验证，请补充预期出现的页面文字",
   );
   return steps.map((c) => {
     const { site, action } = c;
