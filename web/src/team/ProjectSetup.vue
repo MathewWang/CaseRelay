@@ -5,6 +5,24 @@ import { local, localCall, attached, type Project } from "./client";
 const props = defineProps<{ linked: boolean; readonly?: boolean }>();
 const emit = defineEmits<{ ready: [value: boolean]; saved: [] }>();
 const p = local.value!;
+const kind = ref(p.agentKind || "codex");
+const status = ref("");
+async function probe() {
+  busy.value = true;
+  error.value = status.value = "";
+  try {
+    const result = await localCall<{ ok: boolean; version: string }>(
+      "agent-status",
+      { ...identity, kind: kind.value },
+    );
+    if (result.ok) status.value = result.version + " · 可用";
+    else error.value = result.version;
+  } catch (e) {
+    error.value = (e as Error).message;
+  } finally {
+    busy.value = false;
+  }
+}
 const labels = { web: "Web", admin: "运营后台" } as const;
 type Site = keyof typeof labels;
 const sites: Site[] = ["web", "admin"];
@@ -38,6 +56,8 @@ watchEffect(() =>
 );
 function reset() {
   name.value = local.value!.name;
+  kind.value = local.value!.agentKind || "codex";
+  status.value = "";
   env.value = { ...local.value!.env };
   error.value = message.value = "";
   confirmed.value = false;
@@ -65,6 +85,7 @@ async function perform(
         ...identity,
         name: name.value.trim() || local.value!.name,
         ...env.value,
+        ...(p.agentKind ? { kind: kind.value } : {}),
       });
       if (alive) {
         local.value = next;
@@ -104,6 +125,26 @@ async function perform(
       <label
         >项目名称<input v-model="name" maxlength="48" placeholder="默认项目"
       /></label>
+      <template v-if="p.agentKind">
+        <label>本机 Agent</label>
+        <div class="row controls">
+          <select
+            aria-label="本机 Agent"
+            v-model="kind"
+            @change="status = error = ''"
+          >
+            <option value="codex">Codex</option>
+            <option value="antigravity">Antigravity</option>
+          </select>
+          <button type="button" @click="probe">测试连接</button>
+        </div>
+        <small v-if="status">{{ status }}</small>
+        <small v-if="kind === 'antigravity'"
+          >使用本机 agy 登录，暂不支持截图。测试目标、页面文字、控件、PR
+          补丁和为此 Agent 配置的源码会交给 Antigravity。</small
+        >
+      </template>
+      <small v-else>更新本机 Runner 后可切换 Agent。</small>
       <p>请至少保留一个有权测试的站点。</p>
       <label v-for="k in sites" :key="k"
         >{{ labels[k]
@@ -152,6 +193,14 @@ async function perform(
           <Settings2 :size="15" />修改项目配置
         </button>
       </div>
+      <p v-if="local?.agentKind">
+        本机 Agent ·
+        {{
+          local.agentKind === "antigravity"
+            ? "Antigravity（文字模式）"
+            : "Codex"
+        }}
+      </p>
       <p v-if="local?.locked" class="hint err">
         会话库已锁定，请解锁本机钥匙串后重新加载。
       </p>

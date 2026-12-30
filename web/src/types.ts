@@ -103,7 +103,13 @@ export interface Project {
   name: string;
   env: Env;
   runs: Run[];
-  agent: { name: string; root: string; model: string; files: string };
+  agent: {
+    kind?: "codex" | "antigravity";
+    name: string;
+    root: string;
+    model: string;
+    files: string;
+  };
   accounts: Account[];
   sessions: Site[];
   sessionLocked: boolean;

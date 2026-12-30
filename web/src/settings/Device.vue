@@ -5,7 +5,7 @@ import { cloud, request, runner } from "../connection";
 import { state, panel } from "../workspace";
 import { api } from "../api";
 const status = ref<{ origin: string; active: boolean }>();
-const agent = ref("正在检测 Codex…");
+const agent = ref("正在检测 Agent…");
 async function refresh() {
   if (!cloud) status.value = await (await request("/pair/status", {})).json();
   const c = await api("agent-status");

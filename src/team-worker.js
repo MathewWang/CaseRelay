@@ -95,6 +95,7 @@ export function attachWorker(
     return {
       id,
       name,
+      agentKind: project.agent.kind || "codex",
       env: { web: env.web, admin: env.admin, repo: env.repo },
       sessions: forProject(project).sessionInfo(),
       expired: forProject(project)
@@ -145,7 +146,26 @@ export function attachWorker(
       !project.runs.some((r) => !r.end || r.analyzing),
       "项目有未完成任务，请稍后修改",
     );
-    const fields = { projectId: project.id, setupName: name, web, admin, repo };
+    const kind = req.body.kind;
+    if (kind !== undefined && kind !== (project.agent.kind || "codex")) {
+      const status = await dispatch(routes["/agent-status"], {
+        projectId: project.id,
+        kind,
+      });
+      assert(status.ok, status.version);
+      assert(
+        !project.runs.some((r) => !r.end || r.analyzing),
+        "项目有未完成任务，请稍后修改",
+      );
+    }
+    const fields = {
+      projectId: project.id,
+      setupName: name,
+      web,
+      admin,
+      repo,
+      kind,
+    };
     const previous = binding?.projects;
     const linked = previous?.find((p) => p.projectId === project.id);
     if (linked) {

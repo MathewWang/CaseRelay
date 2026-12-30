@@ -8,6 +8,16 @@ export const defaults = {
   root: process.cwd(),
   files: "",
 };
+export function selectAgent(current, kind) {
+  if (kind === undefined || kind === (current.kind || "codex")) return current;
+  ensure(["codex", "antigravity"].includes(kind), "不支持的 Agent");
+  return {
+    ...defaults,
+    kind,
+    model: "",
+    name: kind === "codex" ? defaults.name : "Antigravity",
+  };
+}
 export function config(d) {
   const name = String(d.name || "")
     .trim()
@@ -22,6 +32,7 @@ export function config(d) {
     "工作目录不存在",
   );
   const a = {
+    kind: selectAgent(defaults, d.kind).kind || "codex",
     name,
     model,
     root: fs.realpathSync(root),

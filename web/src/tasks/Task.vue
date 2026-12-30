@@ -259,7 +259,7 @@ async function submit(now = false) {
         不可用，将使用本机规则。</small
       >
       <small v-else
-        >生成用例时会探索后台导航，并向 Codex 提交测试目标、选中的 PR
+        >生成用例时会探索后台导航，并向 Agent 提交测试目标、选中的 PR
         代码补丁、页面文字和控件{{
           !d.demo && state.agent.files ? "、指定源码" : ""
         }}。请只使用允许共享的内容。失败时会提交步骤结果用于分析。</small

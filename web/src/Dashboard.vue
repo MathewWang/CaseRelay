@@ -78,7 +78,7 @@ const paths = [
   <div class="launch row">
     <div class="robot"><Bot :size="25" /></div>
     <div class="grow">
-      <h3>{{ state.agent.name }} <small>/ 本地 Codex</small></h3>
+      <h3>{{ state.agent.name }} <small>/ 本地 Agent</small></h3>
       <p>新建任务，选择 PR 或描述目标，审阅 AI 用例后在 Chrome 中执行。</p>
     </div>
     <button @click="panel = 'agent'">配置 Agent</button>
@@ -191,8 +191,9 @@ const paths = [
               @click="detail(r.id)"
             >
               <td>
-                <strong>{{ r.title }}</strong
-                ><small>#{{ r.id }}　{{ site }}</small>
+                <strong>{{ r.title }}</strong><small
+                  >#{{ r.id }}　{{ site }}</small
+                >
               </td>
               <td>
                 <span class="row"

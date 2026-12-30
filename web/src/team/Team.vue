@@ -854,7 +854,7 @@ async function readPR() {
                 <div v-if="!local">
                   <h3>第 1 步 · 连接本机 Agent</h3>
                   <p>
-                    测试使用本机 Codex 和
+                    测试使用本机 Agent（Codex 或 Antigravity） 和
                     Chrome。允许浏览器访问本地网络，再在电脑上确认连接，随后在这里填写项目和站点。
                   </p>
                   <p v-if="setupError || pairingError" class="hint err">
@@ -897,7 +897,8 @@ npm run connect -- {{ workspaceOrigin }}
 npm start</pre>
                     <p>
                       已安装并配置过工作区时，只需在项目目录运行 npm start。PR
-                      测试还需要登录 Codex 和 GitHub CLI。
+                      测试还需要登录 Agent（Codex 或 Antigravity） 和 GitHub
+                      CLI。
                     </p>
                   </details>
                 </div>

@@ -147,14 +147,14 @@ async function save() {
         </label>
         <small
           >请先遮挡账号、用户内容和凭据。截图和说明将经本机 Runner 交给
-          Codex，原图不保存到工作区。</small
+          Agent，原图不保存到工作区。</small
         >
         <div class="row">
           <button
             type="button"
             class="primary"
             :disabled="!image && !note.trim()"
-            @click="act('Codex 正在整理场景', analyze)"
+            @click="act('Agent 正在整理场景', analyze)"
           >
             <Sparkles :size="16" />AI 提取场景
           </button>

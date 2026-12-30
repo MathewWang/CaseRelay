@@ -22,7 +22,7 @@ export async function executeRun(r, { base, dir, save, sessions, agent }) {
       agent
         .analyze({ model: r.model }, r)
         .then((text) => (r.analysis = text))
-        .catch(() => (r.analysis = "Codex 分析未完成，请核对截图"))
+        .catch(() => (r.analysis = "Agent 分析未完成，请核对截图"))
         .finally(() => {
           r.analyzing = false;
           save();

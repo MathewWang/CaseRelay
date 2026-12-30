@@ -90,7 +90,7 @@ function count(status: string) {
     <div v-if="run.goal" class="hint">{{ run.agentName }} · {{ run.goal }}</div>
     <Notes :data="run" />
     <template v-if="run.analyzing || run.analysis"
-      ><h3>Codex 失败分析</h3>
+      ><h3>Agent 失败分析</h3>
       <p>{{ run.analysis || "分析中…" }}</p></template
     >
     <div v-if="run.status === 'waiting'" class="hint">

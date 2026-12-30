@@ -118,6 +118,7 @@ export const runRoutes = {
             dataPlan: String(d.dataPlan || "").slice(0, 1000),
             goal: String(d.goal).slice(0, 1500),
             agentName: state.agent.name,
+            agentKind: state.agent.kind,
             pending: Array.isArray(d.pending)
               ? d.pending.slice(0, 20).map((c) => ({
                   name: short(c.name),

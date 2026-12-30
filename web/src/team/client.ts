@@ -1,4 +1,5 @@
 export type Project = {
+  agentKind?: "codex" | "antigravity";
   id: string;
   name: string;
   env: { web: string; admin: string; repo: string };

@@ -9,6 +9,7 @@ import { assert } from "./domain/validation.js";
 import { createQueue } from "./runner/queue.js";
 import { executeRun } from "./runner/execute.js";
 import { createHttp } from "./http.js";
+import * as antigravity from "./agents/antigravity.js";
 import * as codex from "./agents/codex.js";
 import { createPlanner } from "./agents/planner.js";
 import { projectRoutes } from "./routes/projects.js";
@@ -17,6 +18,10 @@ import { planningRoutes } from "./routes/planning.js";
 import { runRoutes } from "./routes/runs.js";
 
 export function createApp({ port, dir, provider = codex, origin, consent }) {
+  const resolve = (kind) =>
+    provider === codex && kind === "antigravity" ? antigravity : provider;
+  const planner = (kind) => (resolve(kind) === antigravity ? agy : agent);
+  const agy = createPlanner(antigravity);
   const agent = createPlanner(provider);
   agent.visual = provider === codex && fs.existsSync(dir + "/visual-enabled");
   const base = "http://127.0.0.1:" + port;
@@ -54,7 +59,7 @@ export function createApp({ port, dir, provider = codex, origin, consent }) {
         base,
         dir,
         save,
-        agent,
+        agent: planner(r.agentKind),
         sessions: forProject(store.projects.find((p) => p.runs.includes(r))),
       }),
   });
@@ -80,8 +85,9 @@ export function createApp({ port, dir, provider = codex, origin, consent }) {
         allRuns,
         base,
         port,
-        agent,
-        provider,
+        agent: planner(state.agent.kind),
+        provider: resolve(state.agent.kind),
+        resolve,
       },
       d,
     );

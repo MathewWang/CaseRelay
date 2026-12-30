@@ -1,6 +1,6 @@
 import { freshProject } from "../storage/projects.js";
 import { assert, short } from "../domain/validation.js";
-import { config } from "../agents/config.js";
+import { config, selectAgent } from "../agents/config.js";
 function projectName(store, value, id) {
   const name = String(value || "")
     .trim()
@@ -47,7 +47,20 @@ export function validateSettings(store, state, port, d) {
     !env.repo || /^[\w.-]+\/[\w.-]+$/.test(env.repo),
     "仓库格式为 owner/repo",
   );
-  return { name: nextName, env };
+  const agent = selectAgent(state.agent, d.kind);
+  return {
+    name: nextName,
+    env,
+    agent:
+      agent === state.agent ? agent : state.agentProfiles?.[d.kind] || agent,
+  };
+}
+function changeAgent(state, next) {
+  const previous = state.agent.kind || "codex";
+  if (previous !== (next.kind || "codex")) {
+    state.agentProfiles = { ...state.agentProfiles, [previous]: state.agent };
+  }
+  state.agent = next;
 }
 export const projectRoutes = {
   "/projects/create"({ store, save, view }, d) {
@@ -65,19 +78,25 @@ export const projectRoutes = {
     return view(state);
   },
   "/state": ({ view, state }) => view(state),
-  "/agent-status": ({ provider }) => provider.connection(),
+  "/agent-status": ({ resolve, state }, d) =>
+    resolve(selectAgent(state.agent, d.kind).kind).connection(),
   "/agent"({ state, save, view }, d) {
-    state.agent = config(d);
+    changeAgent(state, config(d));
     save();
     return view(state);
   },
   "/settings"({ store, state, sessions, port }, d) {
-    const { name: nextName, env } = validateSettings(store, state, port, d);
+    const {
+      name: nextName,
+      env,
+      agent,
+    } = validateSettings(store, state, port, d);
     for (const site of ["admin", "web"])
       if (env[site] !== state.env[site]) sessions.clearSessions(site);
     if (env.admin !== state.env.admin || env.repo !== state.env.repo)
       state.routes = {};
     state.name = nextName;
+    changeAgent(state, agent);
     Object.assign(state.env, env);
   },
 };

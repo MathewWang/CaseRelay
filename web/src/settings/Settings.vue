@@ -69,7 +69,7 @@ async function logout() {
 }
 async function probe() {
   connection.value = "检查版本与登录…";
-  const c = await api("agent-status");
+  const c = await api("agent-status", { kind: agent.value.kind });
   connection.value = (c.ok ? "已登录 · " : "") + c.version;
 }
 async function saveAgent() {
@@ -78,7 +78,10 @@ async function saveAgent() {
   note("已保存本机 Agent");
 }
 onMounted(async () => {
-  if (panel.value === "agent") await probe();
+  if (panel.value === "agent") {
+    agent.value.kind ??= "codex";
+    await probe();
+  }
   if (panel.value === "projects") update(await api("state"));
 });
 </script>
@@ -147,6 +150,24 @@ onMounted(async () => {
         测试连接
       </button>
     </div>
+    <label
+      >本机 Agent<select
+        v-model="agent.kind"
+        @change="
+          agent.model = '';
+          agent.files = '';
+          agent.name =
+            agent.kind === 'antigravity' ? 'Antigravity' : 'CaseRelay Codex';
+          connection = '';
+        "
+      >
+        <option value="codex">Codex</option>
+        <option value="antigravity">Antigravity</option>
+      </select></label
+    >
+    <small v-if="agent.kind === 'antigravity'"
+      >请先运行 agy 登录。仅支持文字，无法处理截图。</small
+    >
     <label>Agent 名称<input id="agentName" v-model="agent.name" /></label>
     <label
       >模型 · 可选<input
@@ -164,13 +185,13 @@ onMounted(async () => {
       />
     </label>
     <small
-      >每行一个项目内的相对路径。固定站点规划时提交给 Codex，最多 4
+      >每行一个项目内的相对路径。固定站点规划时提交给所选 Agent，最多 4
       个文件，每个前 5000
       字。只选允许共享的源码，不要包含密钥。留空则不读取源码。</small
     >
     <h3>本机分工</h3>
     <p>
-      Codex CLI 生成步骤和分析失败原因。Playwright 使用 Chrome
+      所选 Agent 生成步骤和分析失败原因。Playwright 使用 Chrome
       执行已确认的操作并留存截图。
     </p>
     <template #footer

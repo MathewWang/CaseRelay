@@ -55,3 +55,27 @@ test("projects isolate settings and validate explicit project ids", async (t) =>
   assert.equal((await post("/state")).json().env.repo, "");
   assert.equal((await post("/state", { projectId: "absent" })).statusCode, 400);
 });
+
+test("switching providers keeps local model and sources isolated", async (t) => {
+  const post = fixture(t);
+  const fields = { web: "https://example.com", admin: "", repo: "" };
+  await post("/agent", {
+    name: "Original",
+    kind: "codex",
+    model: "test-model",
+    files: "README.md",
+  });
+  assert.equal(
+    (await post("/settings", { ...fields, kind: "other" })).statusCode,
+    400,
+  );
+  const switched = (
+    await post("/settings", { ...fields, kind: "antigravity" })
+  ).json();
+  assert.equal(switched.agent.kind, "antigravity");
+  assert.equal(switched.agent.files, "");
+  assert.equal(switched.agent.model, "");
+  const back = (await post("/settings", { ...fields, kind: "codex" })).json();
+  assert.equal(back.agent.model, "test-model");
+  assert.equal(back.agent.files, "README.md");
+});

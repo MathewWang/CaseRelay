@@ -35,6 +35,7 @@ try {
       repo: "org/second",
     },
     sessions: ["web", "admin"],
+    agentKind: "codex",
     linked: ["default", "second"],
   };
   const calls = [];
@@ -70,8 +71,13 @@ try {
       siteCalls.push(body);
       return ok(second);
     }
+    if (path === "/agent-status") {
+      assert.equal(body.kind, "antigravity");
+      return ok({ ok: true, version: "Antigravity test" });
+    }
     if (path === "/team/setup") {
       if (body.projectId === "second") {
+        second.agentKind = body.kind;
         second.name = projects[1].project = body.name;
         return ok(second);
       }
@@ -171,9 +177,13 @@ try {
     ]),
   );
   await panel.getByText("修改项目配置").click();
+  await panel.getByLabel("本机 Agent").selectOption("antigravity");
+  await panel.getByText("测试连接", { exact: true }).click();
+  await panel.getByText("Antigravity test · 可用").waitFor();
   await panel.getByLabel("项目名称").fill("Renamed");
   await panel.getByText("保存修改").click();
   await panel.getByText("项目配置已保存").waitFor();
+  assert.equal(second.agentKind, "antigravity");
   await page.locator(".drawer .head button").click();
   await page.getByText("Renamed test").waitFor();
   await page.getByText("新建任务", { exact: true }).click();
