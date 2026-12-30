@@ -1,0 +1,134 @@
+export type Project = {
+  id: string;
+  name: string;
+  env: { web: boolean; admin: boolean; repo: string };
+  projects: { id: string; name: string }[];
+};
+import { request, connect, connectionError } from "../connection";
+import { ref } from "vue";
+export type Device = {
+  id: string;
+  owner: string;
+  name: string;
+  project: string;
+  repo: string;
+  sites: string[];
+  seen: number;
+};
+export type Task = {
+  id: string;
+  owner: string;
+  name: string;
+  project: string;
+  title: string;
+  device: string;
+  created: number;
+  goal: string;
+  status: string;
+  progress?: string;
+  sites: string[];
+  report?: {
+    summary?: string;
+    analysis?: string;
+    error?: string;
+    steps?: string[];
+    cases?: {
+      name: string;
+      attempts: number;
+      status: string;
+      reason?: string;
+    }[];
+    changes?: { number: number; title: string; sha: string }[];
+    pending?: { name: string; needs: string }[];
+    images?: number[];
+    imageError?: boolean;
+  };
+};
+export type Board = {
+  name: string;
+  user: string;
+  devices: Device[];
+  tasks: Task[];
+};
+let config: { api: string; client: string; region: string };
+const key = "caserelay-id";
+export const signedIn = ref(!!sessionStorage.getItem(key));
+export const local = ref<Project>();
+export const attached = ref("");
+export const pairingError = ref("");
+export async function init() {
+  config = await (await fetch("/config.json", { cache: "no-store" })).json();
+  try {
+    if (await connect()) {
+      local.value = await localCall<Project>("team/project");
+      attached.value =
+        (await localCall<{ device?: string }>("team/wake")).device || "";
+    }
+  } catch (e) {
+    pairingError.value = connectionError.value || (e as Error).message;
+    local.value = undefined;
+  }
+}
+export async function localCall<T>(
+  path: string,
+  fields: object = {},
+): Promise<T> {
+  const r = await request("/" + path, {
+    projectId: localStorage.getItem("relayProject") || "default",
+    ...fields,
+  });
+  const data = await r.json();
+  if (!r.ok) throw Error(data.error);
+  return data;
+}
+export async function login(USERNAME: string, PASSWORD: string) {
+  const r = await fetch(
+    "https://cognito-idp." + config.region + ".amazonaws.com/",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-amz-json-1.1",
+        "X-Amz-Target": "AWSCognitoIdentityProviderService.InitiateAuth",
+      },
+      body: JSON.stringify({
+        ClientId: config.client,
+        AuthFlow: "USER_PASSWORD_AUTH",
+        AuthParameters: { USERNAME, PASSWORD },
+      }),
+    },
+  );
+  const result = await r.json();
+  if (!r.ok || !result.AuthenticationResult)
+    throw Error("登录失败，请核对团队账号和密码");
+  sessionStorage.setItem(key, result.AuthenticationResult.IdToken);
+  signedIn.value = true;
+}
+export function logout() {
+  sessionStorage.removeItem(key);
+  sessionStorage.removeItem("caserelay-session");
+  location.replace("/");
+}
+export async function team<T>(action: string, fields: object = {}): Promise<T> {
+  const r = await fetch(config.api + "/team", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      authorization: "Bearer " + sessionStorage.getItem(key),
+    },
+    body: JSON.stringify({ action, ...fields }),
+  });
+  if (r.status === 401) {
+    signedIn.value = false;
+    sessionStorage.removeItem(key);
+    throw Error("登录已过期，请重新登录");
+  }
+  const data = await r.json();
+  if (!r.ok) throw Error(data.error || "工作区请求失败");
+  return data;
+}
+export async function wake() {
+  if (local.value)
+    await localCall("team/wake").catch(() => {
+      local.value = undefined;
+    });
+}

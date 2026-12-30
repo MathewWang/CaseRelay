@@ -313,27 +313,42 @@ export function createSessions(vault, env = {}) {
               options.choose,
             );
           }
-          outline[site] = await p.evaluate(() => ({
-            text: document.body.innerText.slice(0, 2500),
-            controls: [
-              ...document.querySelectorAll(
-                "button,a,input,textarea,select,[role=button]",
-              ),
-            ]
-              .filter((e) => e.getClientRects().length)
-              .slice(0, 60)
-              .map((e) => [
-                e.tagName,
-                e.getAttribute("type"),
-                (
-                  e.getAttribute("aria-label") ||
-                  e.placeholder ||
-                  e.labels?.[0]?.innerText ||
-                  e.innerText ||
-                  ""
-                ).slice(0, 90),
-              ]),
-          }));
+          outline[site] = await p.evaluate(
+            (blind) => ({
+              ...(blind
+                ? {
+                    landmarks: Array.from(
+                      document.querySelectorAll(
+                        "h1,h2,h3,[role=heading],nav a,aside a,[role=tab],button",
+                      ),
+                    )
+                      .filter((e) => e.getClientRects().length)
+                      .slice(0, 40)
+                      .map((e) => e.innerText || ""),
+                  }
+                : {}),
+              text: document.body.innerText.slice(0, 2500),
+              controls: [
+                ...document.querySelectorAll(
+                  "button,a,input,textarea,select,[role=button]",
+                ),
+              ]
+                .filter((e) => e.getClientRects().length)
+                .slice(0, 60)
+                .map((e) => [
+                  e.tagName,
+                  e.getAttribute("type"),
+                  (
+                    e.getAttribute("aria-label") ||
+                    e.placeholder ||
+                    e.labels?.[0]?.innerText ||
+                    e.innerText ||
+                    ""
+                  ).slice(0, 90),
+                ]),
+            }),
+            !!options.blind,
+          );
           if (navigation) await check(p);
           if (navigation) outline[site].navigation = navigation;
         }),

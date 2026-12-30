@@ -1,6 +1,7 @@
 import { assert, short, selectedEnv, addresses } from "../domain/validation.js";
 import { groupCases, setupFor } from "../domain/cases.js";
 import { validate } from "../domain/plan.js";
+import { validateBlind } from "../domain/blind.js";
 export const runRoutes = {
   "/run"({ state, sessions, allRuns, base }, d) {
     let demo = !!d.demo,
@@ -9,6 +10,8 @@ export const runRoutes = {
       },
       plan = [];
     let retest;
+    if (d.blind && !d.retry)
+      assert(d.goal && !demo && !d.changes?.length, "盲测需使用固定站点");
     if (d.retry) {
       let old = state.runs.find((x) => x.id === d.retry);
       assert(old);
@@ -95,12 +98,14 @@ export const runRoutes = {
           });
       }
     }
+    if (d.blind) validateBlind(plan);
     assert(plan.length && short(d.title), "请配置站点并填写任务名");
     let now = Date.now();
     while (allRuns().some((r) => r.id === now)) now++;
     state.runs.unshift({
       id: now,
       ...retest,
+      blind: d.blind === true,
       ...(d.goal
         ? {
             goal: String(d.goal).slice(0, 1500),

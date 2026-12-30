@@ -1,6 +1,6 @@
 # 贡献指南
 
-安装 Node.js 22.12+，在项目根目录执行 `npm ci`。先跑 `npm run check`，再查看[架构说明](docs/architecture.md)定位要修改的模块。
+安装 Node.js 22.13+，在项目根目录执行 `npm ci`。先跑 `npm run check`，再查看[架构说明](docs/architecture.md)定位要修改的模块。
 
 ## 本地开发
 
@@ -14,7 +14,7 @@ PORT=4320 DATA_DIR="$(mktemp -d)" npm start
 | --- | --- |
 | `npm run test:unit` | 运行规则、调度、HTTP 和规划测试 |
 | `npm run check` | 类型检查、单元测试、Vite 构建。GitHub Actions 对 Node 22、24 执行这条命令 |
-| `npm test` | 追加 8 组 Chrome 集成测试，使用本地模拟站点、模型和 PR，可能弹出登录窗口并访问系统钥匙串 |
+| `npm test` | 追加 9 组 Chrome 集成测试，使用本地模拟站点、模型和 PR，可能弹出登录窗口并访问系统钥匙串 |
 | `npm run test:cases` | 单独验证自动重试、阻塞、继续执行和单例重测 |
 | `npm run test:agent`、`npm run test:pr`、`npm run test:navigation` | 明确调用已登录的 Codex CLI，可能消耗模型额度 |
 

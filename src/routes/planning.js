@@ -1,17 +1,26 @@
 import { assert, short, selectedEnv, addresses } from "../domain/validation.js";
 import { loginGate } from "../browser/sessions.js";
 import { changes, listRefs } from "../integrations/github.js";
+import { blindPlan, blindGoal } from "../domain/blind.js";
 export const planningRoutes = {
   "/github": listRefs,
   async "/generate"({ state, base, sessions, save, agent }, d) {
     const demo = !!d.demo;
+    const blind = d.blind === true;
+    if (blind) {
+      assert(
+        !demo && !d.prs?.length && !d.route,
+        "盲测不使用 PR、示例或手动导航",
+      );
+      d = { ...d, goal: short(d.goal) || blindGoal };
+    }
     const env = { ...(demo ? state.env : selectedEnv(state.env, d.sites)) };
     const urls = addresses({ env, demo, id: Date.now() }, base);
     assert(Object.keys(urls).length && short(d.goal), "请填写测试目标和站点");
     if (!demo) assert(!sessions.locked, "会话无法解密，请在项目设置重新加载");
     const use = demo ? [] : sessions.sessionInfo();
     const versions = demo ? {} : sessions.revisions();
-    const diffs = demo ? [] : await changes(env.repo, d.prs);
+    const diffs = demo || blind ? [] : await changes(env.repo, d.prs);
     const goal = [
       ...diffs.map((p) => p.title),
       short(d.scope),
@@ -33,7 +42,8 @@ export const planningRoutes = {
     );
     const path = manual.length ? manual : d.rediscover ? [] : remembered;
     const outline = await sessions.inspect(urls, demo, use, {
-      goal,
+      goal: blind ? "" : goal,
+      blind,
       path,
       choose: (labels, route) =>
         agent.chooseMenu(state.agent, goal, labels, route).catch(() => ""),
@@ -59,16 +69,18 @@ export const planningRoutes = {
         : path.length
           ? "已记住的路径"
           : "自动探索";
-    const result = await agent.makePlan(
-      state.agent,
-      {
-        demo,
-        diffs,
-        scope: short(d.scope),
-        goal: String(d.goal).slice(0, 1500),
-      },
-      outline,
-    );
+    const result = blind
+      ? await blindPlan(outline, agent, state.agent, d.goal)
+      : await agent.makePlan(
+          state.agent,
+          {
+            demo,
+            diffs,
+            scope: short(d.scope),
+            goal: String(d.goal).slice(0, 1500),
+          },
+          outline,
+        );
     if (loginRequired.length && !result.pending.length)
       result.pending.push({
         name: short(d.scope) || "业务验证",
@@ -77,6 +89,7 @@ export const planningRoutes = {
       });
     return {
       ...result,
+      blind,
       ...(loginRequired.length ? { steps: [], needsLogin: loginRequired } : {}),
       navigation,
       use: use.filter((k) => env[k]),

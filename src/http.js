@@ -1,10 +1,11 @@
+import { attachPairing } from "./pairing.js";
 import fs from "node:fs";
 import Fastify from "fastify";
 import { fileURLToPath } from "node:url";
 import { assert } from "./domain/validation.js";
 const dist = fileURLToPath(new URL("../dist/", import.meta.url));
 const fixture = fileURLToPath(new URL("../web/fixture.html", import.meta.url));
-export function createHttp({ base, dir, store, routes, dispatch }) {
+export function createHttp({ base, dir, store, routes, dispatch, origin }) {
   const app = Fastify({ bodyLimit: 262144, exposeHeadRoutes: false });
   app.setErrorHandler((err, req, res) =>
     res.code(400).send({ error: err.message }),
@@ -13,17 +14,8 @@ export function createHttp({ base, dir, store, routes, dispatch }) {
     res.header("Cache-Control", "no-store");
     res.header("X-Frame-Options", "DENY");
     res.header("Cross-Origin-Resource-Policy", "same-origin");
-    assert(
-      req.headers.host === new URL(base).host &&
-        (!req.headers.origin || req.headers.origin === base),
-      "仅允许本机访问",
-    );
-    if (req.method === "POST")
-      assert(
-        req.headers.origin === base &&
-          req.headers["content-type"] === "application/json",
-      );
   });
+  attachPairing(app, { base, dir, origin });
   for (const [url, handler] of Object.entries(routes)) {
     app.post(url, async (req) => {
       assert(

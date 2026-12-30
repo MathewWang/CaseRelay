@@ -3,6 +3,7 @@ import type { Site, Proposal } from "../types";
 export const sites: Site[] = ["admin", "web"];
 export interface Draft {
   demo: boolean;
+  blind: boolean;
   goal: string;
   route: string;
   rediscover: boolean;
@@ -21,6 +22,7 @@ export interface Draft {
 export function defaults(demo: boolean) {
   return {
     demo,
+    blind: false,
     goal: demo
       ? "在运营后台填写活动标题「夏日推荐」并发布，打开 Web 首页验证出现「夏日推荐」。回到后台下架，刷新 Web 首页验证显示「暂无活动」。"
       : "",
@@ -55,5 +57,7 @@ export function initial(): { draft: Draft; proposal?: Proposal } {
 export function scope(d: Draft) {
   return d.demo
     ? "Banner · " + (d.bug ? "缺陷示例" : "正常示例")
-    : d.selected.join("、") || "固定站点";
+    : d.blind
+      ? "盲测回归"
+      : d.selected.join("、") || "固定站点";
 }

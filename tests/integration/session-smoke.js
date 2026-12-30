@@ -1,3 +1,4 @@
+import { records } from "../fixtures/records.js";
 import { waitForServer } from "../fixtures/ready.js";
 import http from "node:http";
 import { once } from "node:events";
@@ -69,7 +70,7 @@ try {
   }
   const profile = dir + "/sessions/default.bin";
   assert.ok(!fs.readFileSync(profile).includes("onlyFixture"));
-  assert.ok(!fs.readFileSync(dir + "/state.json").includes("onlyFixture"));
+  assert.ok(!JSON.stringify(records(dir)).includes("onlyFixture"));
   await boot();
   let state = await post("state");
   assert.ok(!JSON.stringify(state).includes("onlyFixture"));

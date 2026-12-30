@@ -1,0 +1,153 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: CaseRelay invite-only shared workspace
+Parameters:
+  ConsoleOrigin:
+    Type: String
+  Artifacts:
+    Type: String
+  ArtifactKey:
+    Type: String
+Resources:
+  Members:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: true
+      UsernameConfiguration:
+        CaseSensitive: false
+      UserPoolTier: LITE
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 14
+  Client:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref Members
+      GenerateSecret: false
+      PreventUserExistenceErrors: ENABLED
+      ExplicitAuthFlows: [ALLOW_USER_PASSWORD_AUTH, ALLOW_REFRESH_TOKEN_AUTH]
+      IdTokenValidity: 8
+      AccessTokenValidity: 8
+  Records:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: pk, AttributeType: S}
+        - {AttributeName: sk, AttributeType: S}
+      KeySchema:
+        - {AttributeName: pk, KeyType: HASH}
+        - {AttributeName: sk, KeyType: RANGE}
+  Evidence:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire
+            Prefix: evidence/
+            Status: Enabled
+            ExpirationInDays: 7
+  ServiceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: Workspace
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [dynamodb:GetItem,dynamodb:PutItem,dynamodb:Query,dynamodb:UpdateItem,dynamodb:DeleteItem]
+                Resource: !GetAtt Records.Arn
+              - Effect: Allow
+                Action: [s3:GetObject,s3:PutObject]
+                Resource: !Sub '${Evidence.Arn}/evidence/*'
+  Backend:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: nodejs22.x
+      Handler: index.handler
+      Timeout: 15
+      MemorySize: 256
+      Role: !GetAtt ServiceRole.Arn
+      Code:
+        S3Bucket: !Ref Artifacts
+        S3Key: !Ref ArtifactKey
+      Environment:
+        Variables:
+          TABLE: !Ref Records
+          BUCKET: !Ref Evidence
+  Api:
+    Type: AWS::ApiGatewayV2::Api
+    Properties:
+      Name: !Ref AWS::StackName
+      ProtocolType: HTTP
+      CorsConfiguration:
+        AllowOrigins: [!Ref ConsoleOrigin]
+        AllowMethods: [POST,OPTIONS]
+        AllowHeaders: [authorization,content-type]
+        MaxAge: 600
+  Auth:
+    Type: AWS::ApiGatewayV2::Authorizer
+    Properties:
+      Name: members
+      ApiId: !Ref Api
+      AuthorizerType: JWT
+      IdentitySource: ['$request.header.Authorization']
+      JwtConfiguration:
+        Audience: [!Ref Client]
+        Issuer: !Sub 'https://cognito-idp.${AWS::Region}.amazonaws.com/${Members}'
+  Integration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref Api
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !GetAtt Backend.Arn
+      PayloadFormatVersion: '2.0'
+  TeamRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref Api
+      RouteKey: POST /team
+      AuthorizationType: JWT
+      AuthorizerId: !Ref Auth
+      Target: !Sub 'integrations/${Integration}'
+  AgentRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref Api
+      RouteKey: POST /runner
+      Target: !Sub 'integrations/${Integration}'
+  Permission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref Backend
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*/POST/*'
+  Stage:
+    Type: AWS::ApiGatewayV2::Stage
+    Properties:
+      ApiId: !Ref Api
+      StageName: '$default'
+      AutoDeploy: true
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 20
+        ThrottlingRateLimit: 8
+Outputs:
+  Endpoint:
+    Value: !GetAtt Api.ApiEndpoint
+  ClientId:
+    Value: !Ref Client
+  UserPool:
+    Value: !Ref Members

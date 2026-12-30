@@ -28,6 +28,7 @@ import {
   state,
   sync,
 } from "./workspace";
+import Device from "./settings/Device.vue";
 import Dashboard from "./Dashboard.vue";
 import Settings from "./settings/Settings.vue";
 import Task from "./tasks/Task.vue";
@@ -49,6 +50,7 @@ let poll: number;
 onMounted(async () => {
   window.addEventListener("keydown", escape);
   await sync();
+  if (location.hash === "#device") panel.value = "device";
   hasReview.value = !!sessionStorage.getItem(reviewKey.value);
   const params = new URLSearchParams(location.hash.slice(1));
   if (params.get("pr") && state.value.env.repo && state.value.env.admin)
@@ -152,10 +154,7 @@ onUnmounted(() => {
         :key="active.id"
         :run="active"
       />
-      <Drawer v-else-if="panel === 'device'" title="执行设备"
-        >本机 ·
-        Chrome。请保持本机服务运行。每个任务使用独立的临时浏览器会话，单任务串行执行。</Drawer
-      >
+      <Device v-else-if="panel === 'device'" />
       <Drawer v-else-if="panel === 'cases'" title="测试用例"
         ><p
           v-for="t in [
@@ -185,8 +184,9 @@ onUnmounted(() => {
           :key="r.id"
           class="item"
         >
-          <b class="grow">{{ r.title }}</b
-          ><button @click="detail(r.id)">查看</button>
+          <b class="grow">{{ r.title }}</b><button @click="detail(r.id)">
+            查看
+          </button>
         </div>
         <p class="empty">暂无记录</p></Drawer
       >

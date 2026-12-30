@@ -1,6 +1,6 @@
 # CaseRelay 架构
 
-CaseRelay 采用模块化单体。测试由发起人的电脑执行，本地进程负责 HTTP、队列和 Chrome 的生命周期。这样首次安装不依赖数据库、消息队列或云服务。同一个数据目录只允许一个服务实例操作，队列按进程串行调度。
+本机 Runner 采用模块化单体。测试由发起人的电脑执行，本地进程负责 HTTP、队列和 Chrome 的生命周期。这样首次安装不依赖数据库、消息队列或云服务。同一个数据目录只允许一个服务实例操作，队列按进程串行调度。
 
 ```mermaid
 flowchart LR
@@ -17,7 +17,7 @@ flowchart LR
   API --> Sessions[项目会话]
   Sessions --> Chrome
   Sessions --> Vault[加密快照与系统钥匙串]
-  API --> Store[项目和任务文件]
+  API --> Store[SQLite 项目和任务]
   Runner --> Store
 ```
 
@@ -48,6 +48,24 @@ flowchart LR
 3. 队列按任务编号依次执行。首次尝试计入三次上限，通过即停止。前置未完成属于阻塞。独立用例可以继续，单项重测创建关联新任务并保留原证据。
 4. 结果优先级依次为 failed、blocked、partial、passed。失败分析异步补充。服务重启会将中断的 running 标记为 blocked，避免自动重复有副作用的操作。
 
+## 独立 Runner 与 Agent SDK
+
+`npm run build` 后可单独运行 `npm run runner`。浏览器与 Runner 的本机接口保持一致，[云端工作区](aws.md)使用受信任的单一来源和可撤销令牌。配对不依赖公开本地端口。SDK 可在源码仓库内直接导入，尚未发布到 npm。
+
+```js
+import { defineProvider, startRunner } from "./src/sdk.js";
+import * as adapter from "./src/agents/codex.js";
+
+const runner = await startRunner({
+  provider: defineProvider(adapter),
+  port: 4317,
+  dir: ".data",
+});
+console.log(runner.url);
+```
+
+适配器应返回符合 schema 的结果。盲测通过 picks 从有限候选文本中选择断言，浏览器操作由本机规则生成。菜单导航、PR 规划与失败摘要共用 invoke 接口。
+
 ## 接入另一个 Agent
 
 将受信任的本地适配器传入 `createApp({port, dir, provider})`。可运行示例见 [模拟服务](../tests/fixtures/server.js)。
@@ -61,4 +79,10 @@ flowchart LR
 
 ## 数据兼容
 
-`PORT` 默认 4317，`DATA_DIR` 默认当前目录下的 `.data`。任务状态通过临时文件再重命名保存，旧版单项目数据首次迁移前保留副本。会话按项目分文件，解密失败时保留原件。扩展状态字段时为历史记录提供默认值并添加迁移测试。不要让两个端口共用同一目录。
+`PORT` 默认 4317，`DATA_DIR` 默认当前目录下的 `.data`。项目配置与任务按独立记录写入 caserelay.sqlite，使用事务更新。首次启动时若数据库内无项目，从旧版 state.json 导入并保留原文件。后续以 SQLite 为准。会话按项目分文件，解密失败时保留原件。扩展状态字段时为历史记录提供默认值并添加迁移测试。不要让两个端口共用同一目录。
+
+## 团队任务
+
+[云端 API](../cloud/index.mjs) 使用 Cognito 身份识别成员，设备用独立令牌领取自己的任务。DynamoDB 事务同时更新任务和设备队列，条件写入避免过期状态覆盖确认和取消。等待审阅时任务退出执行队列，发起人确认后重新入队。
+
+[设备进程](../src/team-worker.js) 通过出站 HTTPS 轮询。完整方案暂存本机，确认后以团队任务 ID 关联 SQLite 记录，恢复时复用已有记录。浏览器配对码仅能兑换一次，有效期一分钟。云端页面对本机的请求限于项目概要、绑定、唤醒和 GitHub 选择。详见[部署与数据边界](aws.md)。

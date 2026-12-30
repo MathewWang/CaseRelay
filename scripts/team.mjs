@@ -1,0 +1,68 @@
+import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+const stack = process.env.CASERELAY_STACK || "caserelay-mvp";
+const region = process.env.AWS_REGION || "us-east-2";
+const aws = (...args) =>
+  execFileSync("aws", [...args, "--region", region, "--no-cli-pager"], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "inherit"],
+  }).trim();
+const outputs = (name) =>
+  Object.fromEntries(
+    JSON.parse(
+      aws(
+        "cloudformation",
+        "describe-stacks",
+        "--stack-name",
+        name,
+        "--query",
+        "Stacks[0].Outputs",
+        "--output",
+        "json",
+      ),
+    ).map((x) => [x.OutputKey, x.OutputValue]),
+  );
+const { Bucket, Origin } = outputs(stack);
+const key = "infra/" + randomUUID() + ".zip";
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), "caserelay-build-"));
+const file = dir + "/bundle.zip";
+try {
+  execFileSync("zip", ["-qj", file, "cloud/index.mjs"]);
+  aws("s3", "cp", file, "s3://" + Bucket + "/" + key);
+  aws(
+    "cloudformation",
+    "deploy",
+    "--stack-name",
+    stack + "-team",
+    "--template-file",
+    "infra/team.yml",
+    "--capabilities",
+    "CAPABILITY_IAM",
+    "--parameter-overrides",
+    "Artifacts=" + Bucket,
+    "ArtifactKey=" + key,
+    "ConsoleOrigin=" + Origin,
+    "--tags",
+    "Application=CaseRelay",
+  );
+  const { Endpoint, ClientId, UserPool } = outputs(stack + "-team");
+  const data = process.env.DATA_DIR || ".data";
+  fs.mkdirSync(data, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(
+    data + "/team.json",
+    JSON.stringify({
+      api: Endpoint,
+      client: ClientId,
+      region,
+      pool: UserPool,
+      origin: Origin,
+    }),
+    { mode: 0o600 },
+  );
+  console.log("Team API ready", Endpoint);
+} finally {
+  fs.rmSync(dir, { recursive: true, force: true });
+}

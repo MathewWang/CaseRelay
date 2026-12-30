@@ -1,3 +1,4 @@
+import { attachWorker } from "./team-worker.js";
 import { openStore } from "./storage/projects.js";
 import { sessionStore } from "./storage/session-store.js";
 import { createSessions } from "./browser/sessions.js";
@@ -13,10 +14,10 @@ import { accountRoutes } from "./routes/accounts.js";
 import { planningRoutes } from "./routes/planning.js";
 import { runRoutes } from "./routes/runs.js";
 
-export function createApp({ port, dir, provider = codex }) {
+export function createApp({ port, dir, provider = codex, origin }) {
   const agent = createPlanner(provider);
   const base = "http://127.0.0.1:" + port;
-  const { store, allRuns, save } = openStore(dir);
+  const { store, allRuns, save, close } = openStore(dir);
   const browsers = new Map();
   function forProject(project) {
     if (!browsers.has(project.id))
@@ -83,11 +84,15 @@ export function createApp({ port, dir, provider = codex }) {
     queue.tick();
     return view(state);
   }
-  const app = createHttp({ base, dir, store, routes, dispatch });
+  const app = createHttp({ base, dir, store, routes, dispatch, origin });
+  attachWorker(app, { dir, store, dispatch, routes, save, forProject, base });
   let stop;
   app.server.once("listening", () => {
     stop = queue.start();
   });
-  app.addHook("onClose", async () => stop?.());
+  app.addHook("onClose", async () => {
+    stop?.();
+    close();
+  });
   return app;
 }

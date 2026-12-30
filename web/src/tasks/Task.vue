@@ -55,6 +55,16 @@ async function back() {
     guide.value.focus();
   }
 }
+function switchMode(blind: boolean) {
+  const draft = d.value;
+  if (draft.blind === blind) return;
+  draft.blind = blind;
+  draft.selected = [];
+  draft.route = "";
+  draft.mode = "pr";
+  error.value = "";
+  if (!draft.customTitle) draft.title = blind ? "盲测回归" : "固定站点回归";
+}
 async function generate() {
   const draft = d.value;
   const prs =
@@ -63,9 +73,11 @@ async function generate() {
       : [];
   const goal =
     draft.goal.trim() ||
-    (prs.length
-      ? "依据所选 PR 的代码差异验证相关用户流程、联动与异常边界。"
-      : "");
+    (draft.blind
+      ? "检查主要标题、导航和刷新后可见性"
+      : prs.length
+        ? "依据所选 PR 的代码差异验证相关用户流程、联动与异常边界。"
+        : "");
   if (!draft.title.trim() || !goal) return note("请填写任务名称和测试目标");
   if (!draft.demo && !draft.sites.length) return note("请至少选择一个站点");
   busy.value = true;
@@ -78,6 +90,7 @@ async function generate() {
       goal,
       route,
       rediscover,
+      blind: !!draft.blind,
       scope: scope(draft),
       prs,
     });
@@ -126,6 +139,7 @@ async function submit(now = false) {
       await createRun(
         {
           ...payload,
+          blind: !!d.value.blind,
           goal: effectiveGoal,
           changes,
           pending,
@@ -187,8 +201,19 @@ async function submit(now = false) {
           :site="k"
           task
         />
-        <GithubPicker v-if="state.env.repo" v-model="d" />
-        <details v-if="state.env.admin" :open="!!d.route">
+        <div class="tabs">
+          <button :class="{ on: !d.blind }" @click="switchMode(false)">
+            PR / 指定目标</button
+          ><button :class="{ on: d.blind }" @click="switchMode(true)">
+            盲测回归
+          </button>
+        </div>
+        <div v-if="d.blind" class="hint">
+          无需 PR
+          或测试目标。按所选站点的当前页面生成文字和刷新检查，可在执行前编辑。不会点击、填写或提交。
+        </div>
+        <GithubPicker v-if="!d.blind && state.env.repo" v-model="d" />
+        <details v-if="!d.blind && state.env.admin" :open="!!d.route">
           <summary>后台导航 · 自动探索或手动引导</summary>
           <label
             >菜单路径（选填）<input
@@ -208,19 +233,29 @@ async function submit(now = false) {
         </details>
       </template>
       <label
-        >测试目标{{ d.mode === "pr" && d.selected.length ? " · 可选" : ""
+        >测试目标{{
+          d.blind || (d.mode === "pr" && d.selected.length) ? " · 可选" : ""
         }}<textarea
           v-model="d.goal"
           rows="3"
           maxlength="1500"
-          placeholder="选择 PR 后可留空，或补充操作路径、测试数据和预期结果。"
+          :placeholder="
+            d.blind
+              ? '可选，例如关注订单列表和导航入口'
+              : '选择 PR 后可留空，或补充操作路径、测试数据和预期结果。'
+          "
         />
       </label>
       <label
         ><input v-model="d.visible" type="checkbox" />显示 Chrome
         窗口，观察执行过程</label
       >
-      <small
+      <small v-if="d.blind"
+        >候选页面文字和关注点将提交给本机
+        Agent，失败时提交执行结果。盲测不读取源码和 PR。若 Agent
+        不可用，将使用本机规则。</small
+      >
+      <small v-else
         >生成用例时会探索后台导航，并向 Codex 提交测试目标、选中的 PR
         代码补丁、页面文字和控件{{
           !d.demo && state.agent.files ? "、指定源码" : ""
@@ -263,7 +298,8 @@ async function submit(now = false) {
     >
     <template #footer>
       <template v-if="step === 'scope'"
-        ><button v-if="!d.selected.length" @click="basic">仅做基础检查</button
+        ><button v-if="!d.blind && !d.selected.length" @click="basic">
+          仅做基础检查</button
         ><button id="generateBtn" class="primary" @click="generate">
           {{ busy ? "探索菜单并生成用例…" : "生成测试用例" }}
         </button></template

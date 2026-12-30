@@ -1,10 +1,12 @@
 // Only the model is simulated. Real inspection, validation, persistence and Chrome execution still run.
-import { createApp } from "../../src/app.js";
+import { startRunner } from "../../src/sdk.js";
 const provider = {
   async connection() {
     return { ok: true, version: "fixture" };
   },
   async invoke(config, prompt, schema) {
+    if (schema.properties.picks)
+      return { picks: [{ site: "web", target: "商品目录" }] };
     if (schema.properties.label) return { label: "订单看板" };
     if (!schema.properties.steps) return { summary: "已核对失败证据" };
     const steps = [],
@@ -32,6 +34,4 @@ const provider = {
     return { steps, pending, summary: "本地模拟方案" };
   },
 };
-const port = Number(process.env.PORT);
-const app = createApp({ port, dir: process.env.DATA_DIR, provider });
-console.log(await app.listen({ port, host: "127.0.0.1" }));
+console.log((await startRunner({ provider })).url);

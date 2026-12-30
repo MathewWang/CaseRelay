@@ -1,0 +1,272 @@
+import {
+  DynamoDBClient,
+  TransactWriteItemsCommand,
+  GetItemCommand,
+  PutItemCommand,
+  QueryCommand,
+  DeleteItemCommand,
+} from "@aws-sdk/client-dynamodb";
+import {
+  S3Client,
+  PutObjectCommand,
+  GetObjectCommand,
+} from "@aws-sdk/client-s3";
+import { randomBytes, randomUUID, createHash } from "node:crypto";
+const db = new DynamoDBClient({}),
+  s3 = new S3Client({});
+const TableName = process.env.TABLE,
+  Bucket = process.env.BUCKET;
+const key = (pk, sk) => ({ pk: { S: pk }, sk: { S: sk } });
+const decode = (item) => item && JSON.parse(item.data.S);
+async function get(pk, sk) {
+  return decode(
+    (
+      await db.send(
+        new GetItemCommand({
+          TableName,
+          Key: key(pk, sk),
+          ConsistentRead: true,
+        }),
+      )
+    ).Item,
+  );
+}
+async function put(pk, sk, value, previous) {
+  const data = JSON.stringify(value);
+  check(Buffer.byteLength(data) < 350000, "任务内容过大");
+  const item = { TableName, Item: { ...key(pk, sk), data: { S: data } } };
+  if (previous) {
+    item.ConditionExpression = "#d=:prev";
+    item.ExpressionAttributeNames = { "#d": "data" };
+    item.ExpressionAttributeValues = {
+      ":prev": { S: JSON.stringify(previous) },
+    };
+  }
+  if (pk === "tasks") {
+    const Key = key("queue/" + value.device, sk);
+    const queue = statuses[value.status]
+      ? {
+          Put: {
+            TableName,
+            Item: {
+              ...Key,
+              data: { S: JSON.stringify({ id: sk, status: value.status }) },
+            },
+          },
+        }
+      : { Delete: { TableName, Key } };
+    await db.send(
+      new TransactWriteItemsCommand({ TransactItems: [{ Put: item }, queue] }),
+    );
+  } else await db.send(new PutItemCommand(item));
+}
+async function list(pk, limit = 100) {
+  const result = [];
+  let cursor;
+  do {
+    const page = await db.send(
+      new QueryCommand({
+        TableName,
+        KeyConditionExpression: "pk=:pk",
+        ExpressionAttributeValues: { ":pk": { S: pk } },
+        Limit: limit - result.length,
+        ScanIndexForward: false,
+        ExclusiveStartKey: cursor,
+        ConsistentRead: true,
+      }),
+    );
+    result.push(...page.Items.map(decode));
+    cursor = page.LastEvaluatedKey;
+  } while (cursor && result.length < limit);
+  return result;
+}
+function check(ok, msg = "操作未授权") {
+  if (!ok) throw new Error(msg, { cause: "public" });
+}
+const hash = (s) => createHash("sha256").update(s).digest("hex");
+const short = (s) =>
+  String(s || "")
+    .trim()
+    .slice(0, 180);
+const statuses = {
+  queued: ["planning", "blocked"],
+  planning: ["review", "blocked"],
+  approved: ["running", "blocked"],
+  running: ["running", "passed", "failed", "blocked", "partial"],
+};
+const publicDevice = ({ digest, ...d }) => d;
+const evidenceKey = (id, n) => "evidence/" + id + "/" + n + ".png";
+async function team(user, name, b) {
+  switch (b.action) {
+    case "list":
+      return {
+        user,
+        name,
+        devices: (await list("devices")).map(publicDevice),
+        tasks: (await list("tasks")).map(({ report, ...task }) => task),
+      };
+    case "register": {
+      const token = randomBytes(32).toString("hex");
+      const d = {
+        id: randomUUID(),
+        owner: user,
+        name,
+        project: short(b.project),
+        repo: short(b.repo),
+        sites: b.sites.filter((s) => ["admin", "web"].includes(s)),
+        digest: hash(token),
+        seen: 0,
+      };
+      check(d.project && d.sites.length, "请先配置测试站点");
+      await put("devices", d.id, d);
+      return { device: publicDevice(d), token };
+    }
+    case "revoke": {
+      const d = await get("devices", b.device);
+      check(d && d.owner === user);
+      await db.send(
+        new DeleteItemCommand({ TableName, Key: key("devices", d.id) }),
+      );
+      return {};
+    }
+    case "create": {
+      const d = await get("devices", b.device);
+      check(d && d.owner === user);
+      const pr = Number(b.pr || 0);
+      check(
+        Number.isSafeInteger(pr) && pr >= 0 && (!pr || d.repo),
+        "请输入有效 PR 编号",
+      );
+      const sites = d.sites.filter((k) => b.sites?.includes(k));
+      check(sites.length, "请选择站点");
+      const id = Date.now() + "-" + randomUUID();
+      const task = {
+        id,
+        created: Date.now(),
+        owner: user,
+        name,
+        device: d.id,
+        project: d.project,
+        sites,
+        pr,
+        goal: short(b.goal),
+        title: d.project + " · " + (pr ? "PR #" + pr : "盲测回归"),
+        status: "queued",
+      };
+      await put("tasks", id, task);
+      return task;
+    }
+    case "detail": {
+      const task = await get("tasks", b.id);
+      check(task, "任务不存在");
+      return task;
+    }
+    case "cancel":
+    case "approve": {
+      const task = await get("tasks", b.id);
+      check(
+        task &&
+          task.owner === user &&
+          (b.action === "cancel"
+            ? ["queued", "planning", "review"].includes(task.status)
+            : task.status === "review"),
+        "无法修改该任务",
+      );
+      await put(
+        "tasks",
+        task.id,
+        { ...task, status: b.action === "cancel" ? "cancelled" : "approved" },
+        task,
+      );
+      return {};
+    }
+    case "image": {
+      const task = await get("tasks", b.id);
+      check(task && task.report?.images?.includes(b.index));
+      const file = await s3.send(
+        new GetObjectCommand({ Bucket, Key: evidenceKey(task.id, b.index) }),
+      );
+      return { png: await file.Body.transformToString("base64") };
+    }
+  }
+  check(false);
+}
+async function runner(token, b) {
+  const d = await get("devices", b.device);
+  check(d && typeof token === "string" && hash(token) === d.digest);
+  if (b.action === "poll") {
+    if (Date.now() - d.seen > 45000)
+      await put("devices", d.id, { ...d, seen: Date.now() }, d);
+    const tasks = (await list("queue/" + d.id)).reverse();
+    const task = tasks.find((t) => t.status !== "queued") || tasks[0];
+    if (!task) return {};
+    const { report, ...work } = await get("tasks", task.id);
+    return { task: work };
+  }
+  const task = await get("tasks", b.id);
+  check(task && task.device === d.id);
+  if (b.action === "image") {
+    check(
+      task.status === "running" &&
+        Number.isInteger(b.index) &&
+        b.index >= 0 &&
+        b.index < 3,
+    );
+    const Body = Buffer.from(b.png, "base64");
+    check(
+      Body.length <= 1500000 &&
+        Body.subarray(0, 8).toString("hex") === "89504e470d0a1a0a",
+    );
+    await s3.send(
+      new PutObjectCommand({
+        Bucket,
+        Key: evidenceKey(task.id, b.index),
+        ContentType: "image/png",
+        Body,
+      }),
+    );
+    return {};
+  }
+  check(
+    b.action === "update" && statuses[task.status]?.includes(b.status),
+    "任务已更新",
+  );
+  const updated = {
+    ...task,
+    status: b.status,
+    updated: Date.now(),
+    progress: short(b.progress),
+    report: b.report || task.report || {},
+  };
+  await put("tasks", task.id, updated, task);
+  return {};
+}
+export async function handler(event) {
+  try {
+    const body = JSON.parse(event.body);
+    const claims = event.requestContext.authorizer?.jwt?.claims;
+    let data;
+    if (event.routeKey === "POST /team") {
+      check(claims?.sub && claims.token_use === "id");
+      data = await team(claims.sub, claims["cognito:username"], body);
+    } else {
+      check(event.routeKey === "POST /runner");
+      data = await runner(event.headers.authorization?.split(" ")[1], body);
+    }
+    return {
+      statusCode: 200,
+      headers: {
+        "cache-control": "no-store",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(data),
+    };
+  } catch (e) {
+    return {
+      statusCode: e.cause === "public" ? 403 : 400,
+      body: JSON.stringify({
+        error: e.cause === "public" ? e.message : "处理失败，请刷新后重试",
+      }),
+    };
+  }
+}

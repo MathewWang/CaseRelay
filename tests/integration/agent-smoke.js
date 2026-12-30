@@ -1,3 +1,4 @@
+import { records } from "../fixtures/records.js";
 import { waitForServer } from "../fixtures/ready.js";
 // Pass --live to use the logged-in Codex CLI with a disposable local site.
 import http from "node:http";
@@ -65,9 +66,7 @@ try {
     assert.equal(r.status, negative ? "failed" : "passed");
     if (negative) assert.ok(r.analysis && !r.analysis.includes("分析未完成"));
   }
-  assert.ok(
-    !fs.readFileSync(tmp + "/state.json", "utf8").includes("relayExample"),
-  );
+  assert.ok(!JSON.stringify(records(tmp)).includes("relayExample"));
   await request("logout");
 } finally {
   site.close();
