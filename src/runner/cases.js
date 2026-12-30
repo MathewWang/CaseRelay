@@ -1,0 +1,80 @@
+import { groupCases, setupFor } from "../domain/cases.js";
+const MAX_ATTEMPTS = 3;
+export async function executeCases(r, { prepare, closePages, step, save }) {
+  let runtime;
+  r.cases = groupCases(r.plan).map((g) => ({
+    ...g,
+    attempts: [],
+    status: "idle",
+  }));
+  for (const [index, g] of r.cases.entries()) {
+    const setup = setupFor(r, g);
+    const body = r.plan.slice(g.start, g.end);
+    const independent = !r.goal || ["open", "reload"].includes(body[0].action);
+    const previous = r.cases[index - 1];
+    if (previous && previous.status !== "passed" && !independent) {
+      g.status = "blocked";
+      g.reason = "依赖的上一个用例未通过";
+    } else
+      for (let n = 1; n <= MAX_ATTEMPTS; n++) {
+        const phase = g.name + " · 第 " + n + "/" + MAX_ATTEMPTS + " 次";
+        g.status = "running";
+        const attempt = {
+          number: n,
+          setup: [],
+          results: [],
+          status: "running",
+        };
+        g.attempts.push(attempt);
+        const reset = !runtime || n > 1 || previous?.status !== "passed";
+        if (reset) {
+          await closePages(runtime);
+          runtime = await prepare();
+          for (const c of setup) {
+            const out = await step(runtime, c, phase + " · 前置");
+            attempt.setup.push(out);
+            if (!out.ok) break;
+          }
+        }
+        if (attempt.setup.every((s) => s.ok)) {
+          for (const c of body) {
+            const out = await step(runtime, c, phase);
+            attempt.results.push(out);
+            save();
+            if (!out.ok && r.goal) break;
+          }
+        }
+        const setupFailed = attempt.setup.some((s) => !s.ok);
+        const ok = !setupFailed && attempt.results.every((s) => s.ok);
+        attempt.status = ok ? "passed" : setupFailed ? "blocked" : "failed";
+        if (ok || n === MAX_ATTEMPTS) {
+          g.status =
+            !ok && g.attempts.some((a) => a.status === "blocked")
+              ? "blocked"
+              : attempt.status;
+          if (g.status === "blocked")
+            g.reason = "前置操作未完成，未取得三次有效失败";
+          break;
+        }
+        save();
+      }
+    const last = g.attempts.at(-1);
+    for (const [index, c] of body.entries())
+      r.results.push(
+        last?.results[index] ?? {
+          label: c.label,
+          ok: false,
+          skipped: true,
+          error: g.reason || "同一用例前序步骤未通过",
+        },
+      );
+    save();
+  }
+  r.status = r.cases.some((g) => g.status === "failed")
+    ? "failed"
+    : r.cases.some((g) => g.status === "blocked")
+      ? "blocked"
+      : r.pending?.length
+        ? "partial"
+        : "passed";
+}

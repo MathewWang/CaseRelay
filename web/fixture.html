@@ -1,0 +1,72 @@
+<!doctype html><meta charset="utf-8" /><title>示例商城 · 活动中心</title>
+<style>
+  body {
+    font: 18px/1.6 system-ui;
+    margin: 0;
+    background: #f5f6fb;
+    color: #23243b;
+  }
+  header {
+    background: #252338;
+    color: white;
+    padding: 20px 9%;
+  }
+  main {
+    margin: 60px auto;
+    width: 76%;
+    background: white;
+    padding: 40px;
+    border-radius: 22px;
+  }
+  button,
+  input {
+    font: inherit;
+    padding: 10px 20px;
+    border-radius: 9px;
+    border: 1px solid #ddd;
+  }
+  button {
+    background: #6042dc;
+    color: white;
+  }
+  article {
+    background: linear-gradient(130deg, #342984, #8663ee);
+    color: white;
+    border-radius: 20px;
+    padding: 40px;
+    font-size: 32px;
+  }
+  small {
+    float: right;
+  }
+</style>
+<header><small>CaseRelay 本地示例</small>示例商城</header>
+<main></main>
+<script>
+  let params = new URLSearchParams(location.search),
+    key = params.get("id"),
+    main = document.querySelector("main");
+  if (location.pathname === "/admin") {
+    main.innerHTML =
+      '<h2>运营后台 · 首页活动</h2><input placeholder="活动标题"> <button>发布</button> <button>下架</button> <button>删除</button><p>暂无活动</p>';
+    let [post, hide, del] = main.querySelectorAll("button"),
+      status = main.querySelector("p");
+    post.onclick = () => {
+      localStorage.setItem(key, main.querySelector("input").value);
+      status.textContent = "已发布";
+    };
+    hide.onclick = () => {
+      if (!params.has("bug")) localStorage.removeItem(key);
+      status.textContent = "已下架";
+    };
+    del.onclick = () => {
+      localStorage.removeItem(key);
+      status.textContent = "已删除";
+    };
+  } else {
+    main.innerHTML =
+      "<h2>首页推荐</h2><article></article><p>发现更多精彩内容</p>";
+    main.querySelector("article").textContent =
+      localStorage.getItem(key) || "暂无活动";
+  }
+</script>

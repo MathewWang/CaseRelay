@@ -1,0 +1,43 @@
+import { chromium } from "playwright-core";
+import { createSteps } from "../runner/steps.js";
+import { executeCases } from "../runner/cases.js";
+export async function executeRun(r, { base, dir, save, sessions, agent }) {
+  let browser;
+  try {
+    browser = await chromium.launch({
+      channel: "chrome",
+      headless: !r.visible,
+    });
+    await executeCases(
+      r,
+      createSteps(r, { browser, base, dir, save, sessions }),
+    );
+    if (r.goal && r.status === "failed") {
+      r.analyzing = true;
+      save();
+      agent
+        .analyze({ model: r.model }, r)
+        .then((text) => (r.analysis = text))
+        .catch(() => (r.analysis = "Codex 分析未完成，请核对截图"))
+        .finally(() => {
+          r.analyzing = false;
+          save();
+        });
+    }
+  } catch (e) {
+    r.status = "blocked";
+    for (const g of r.cases || [])
+      if (g.status === "running") {
+        g.status = "blocked";
+        g.reason = e.message.includes("登录会话") ? e.message : "执行中断";
+        if (g.attempts.length) g.attempts.at(-1).status = "blocked";
+      }
+    r.error = e.message.includes("登录会话")
+      ? e.message
+      : "浏览器启动或运行中断，请检查 Chrome 后重新运行";
+  } finally {
+    await browser?.close().catch(() => {});
+    r.end = Date.now();
+    save();
+  }
+}

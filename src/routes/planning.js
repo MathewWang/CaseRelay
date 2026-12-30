@@ -1,0 +1,88 @@
+import { assert, short, selectedEnv, addresses } from "../domain/validation.js";
+import { loginGate } from "../browser/sessions.js";
+import { changes, listRefs } from "../integrations/github.js";
+export const planningRoutes = {
+  "/github": listRefs,
+  async "/generate"({ state, base, sessions, save, agent }, d) {
+    const demo = !!d.demo;
+    const env = { ...(demo ? state.env : selectedEnv(state.env, d.sites)) };
+    const urls = addresses({ env, demo, id: Date.now() }, base);
+    assert(Object.keys(urls).length && short(d.goal), "请填写测试目标和站点");
+    if (!demo) assert(!sessions.locked, "会话无法解密，请在项目设置重新加载");
+    const use = demo ? [] : sessions.sessionInfo();
+    const versions = demo ? {} : sessions.revisions();
+    const diffs = demo ? [] : await changes(env.repo, d.prs);
+    const goal = [
+      ...diffs.map((p) => p.title),
+      short(d.scope),
+      String(d.goal).slice(0, 1500),
+    ].join(" ");
+    const key = JSON.stringify([
+      env.admin,
+      env.repo,
+      diffs.length ? diffs.map((x) => x.number).sort() : goal,
+    ]);
+    const remembered = state.routes?.[key] || [];
+    const manual = String(d.route || "")
+      .split(/[>→]/)
+      .map((t) => t.trim())
+      .filter(Boolean);
+    assert(
+      manual.length <= 4 && manual.every((t) => t.length <= 48),
+      "导航路径最多四层，每层最多 48 个字符",
+    );
+    const path = manual.length ? manual : d.rediscover ? [] : remembered;
+    const outline = await sessions.inspect(urls, demo, use, {
+      goal,
+      path,
+      choose: (labels, route) =>
+        agent.chooseMenu(state.agent, goal, labels, route).catch(() => ""),
+    });
+    const loginRequired = Object.keys(outline).filter((site) =>
+      loginGate(outline[site].text),
+    );
+
+    const navigation = outline.admin?.navigation;
+    if (
+      navigation?.route.length &&
+      !navigation.reason &&
+      !loginRequired.includes("admin") &&
+      state.env.admin === env.admin
+    ) {
+      state.routes ??= {};
+      state.routes[key] = navigation.route;
+      save();
+    }
+    if (navigation)
+      navigation.source = manual.length
+        ? "手动指定"
+        : path.length
+          ? "已记住的路径"
+          : "自动探索";
+    const result = await agent.makePlan(
+      state.agent,
+      {
+        demo,
+        diffs,
+        scope: short(d.scope),
+        goal: String(d.goal).slice(0, 1500),
+      },
+      outline,
+    );
+    if (loginRequired.length && !result.pending.length)
+      result.pending.push({
+        name: short(d.scope) || "业务验证",
+        expected: short(d.goal),
+        needs: "请先完成登录并重新生成",
+      });
+    return {
+      ...result,
+      ...(loginRequired.length ? { steps: [], needsLogin: loginRequired } : {}),
+      navigation,
+      use: use.filter((k) => env[k]),
+      env,
+      versions,
+      changes: diffs.map(({ patches, ...metadata }) => metadata),
+    };
+  },
+};

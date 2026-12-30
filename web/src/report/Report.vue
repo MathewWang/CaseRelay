@@ -1,0 +1,144 @@
+<script setup lang="ts">
+import { ref } from "vue";
+import { api } from "../api";
+import {
+  detail,
+  close,
+  update,
+  createRun,
+  state,
+  panel,
+  stamp,
+  note,
+} from "../workspace";
+import type { Run, Site } from "../types";
+import Notes from "../shared/Notes.vue";
+import Drawer from "../shared/Drawer.vue";
+import Badge from "../shared/Badge.vue";
+import CaseBlock from "./CaseBlock.vue";
+import { copyReport } from "./summary";
+const props = defineProps<{ run: Run }>();
+const busy = ref(false),
+  missing = ref<Site>(),
+  start = ref<number>();
+async function retry(caseStart?: number, capture = false) {
+  busy.value = true;
+  try {
+    if (capture) await api("capture", { site: missing.value });
+    start.value = caseStart;
+    missing.value = await createRun({ retry: props.run.id, caseStart });
+  } finally {
+    busy.value = false;
+  }
+}
+async function login() {
+  await api("login", { site: missing.value });
+  note("登录后回到这里点击「使用会话并继续」");
+}
+async function action(route: "approve" | "cancel") {
+  busy.value = true;
+  try {
+    update(await api(route, { id: props.run.id }));
+    if (route === "cancel") close();
+  } finally {
+    busy.value = false;
+  }
+}
+function count(status: string) {
+  return props.run.cases.filter((c) => c.status === status).length;
+}
+</script>
+<template>
+  <Drawer v-if="missing" title="重测前登录" :busy="busy"
+    ><h3>{{ missing === "admin" ? "运营后台" : "Web" }} · 会话已失效</h3>
+    <p>
+      打开登录窗口，完成授权后回到此处。使用会话后可以核对前置操作和执行步骤。
+    </p>
+    <small>{{ state.env[missing] }}</small>
+    <template #footer
+      ><button @click="missing = undefined">返回</button
+      ><button @click="login">打开登录</button
+      ><button class="primary" @click="retry(start, true)">
+        使用会话并继续
+      </button></template
+    ></Drawer
+  >
+  <Drawer v-else title="任务详情" :busy="busy">
+    <div class="row between">
+      <h2>{{ run.title }}</h2>
+      <Badge :run="run" />
+    </div>
+    <p class="muted">{{ run.scope }} · {{ stamp(run.id) }}</p>
+    <small>{{
+      run.demo
+        ? "本机示例 · 独立浏览器会话"
+        : [run.env.web, run.env.admin].filter(Boolean).join(" / ") +
+          " · 部署版本未核实"
+    }}</small>
+    <p v-if="run.accountNames?.length">
+      测试账号　{{ run.accountNames.join(" / ") }}
+    </p>
+    <button v-if="run.parentId" class="ghost" @click="detail(run.parentId)">
+      查看原任务
+    </button>
+    <template v-if="run.setup?.length && run.status === 'waiting'"
+      ><h3>将恢复前置状态</h3>
+      <p v-for="(c, i) in run.setup" :key="i">
+        {{ c.site }} · {{ c.label }}
+      </p></template
+    >
+    <div v-if="run.goal" class="hint">{{ run.agentName }} · {{ run.goal }}</div>
+    <Notes :data="run" />
+    <template v-if="run.analyzing || run.analysis"
+      ><h3>Codex 失败分析</h3>
+      <p>{{ run.analysis || "分析中…" }}</p></template
+    >
+    <div v-if="run.status === 'waiting'" class="hint">
+      等待本人确认。若未操作，将于
+      {{ new Date(run.deadline).toLocaleTimeString() }} 默认无异议并在本机运行。
+    </div>
+    <div v-else class="hint">
+      {{ run.approval }} · {{ run.cases.length }} 个用例　{{
+        count("passed")
+      }}
+      通过　{{ count("failed") }} 失败　{{ count("blocked") }} 阻塞<br />{{
+        run.status === "running"
+          ? run.step || "启动 Chrome…"
+          : run.status === "queued"
+            ? "等待浏览器"
+            : "已执行 " +
+              run.results.filter((c) => !c.skipped).length +
+              " / " +
+              run.plan.length +
+              " 步"
+      }}
+    </div>
+    <button v-if="run.error?.includes('登录会话')" @click="panel = 'settings'">
+      管理登录会话
+    </button>
+    <p v-if="run.error" class="hint err">{{ run.error }}</p>
+    <h3>用例与执行证据</h3>
+    <small v-if="run.status === 'waiting'"
+      >每个用例最多执行 3 次，成功即停止。请确认测试数据允许重复操作。</small
+    >
+    <CaseBlock
+      v-for="(g, i) in run.cases"
+      :key="g.start"
+      :run="run"
+      :group="g"
+      :index="i"
+      @retry="retry(g.start)"
+    />
+    <template #footer
+      ><template v-if="run.status === 'waiting'"
+        ><button @click="action('cancel')">取消任务</button
+        ><button class="primary" @click="action('approve')">
+          本人确认并执行
+        </button></template
+      ><template v-else-if="run.end"
+        ><button @click="copyReport(run)">复制飞书摘要</button
+        ><button class="primary" @click="retry()">重新测试</button></template
+      ></template
+    >
+  </Drawer>
+</template>
