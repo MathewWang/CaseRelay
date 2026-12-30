@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import { createSlots } from "./runner/slots.js";
 import { attachWorker } from "./team-worker.js";
 import { openStore } from "./storage/projects.js";
@@ -17,6 +18,7 @@ import { runRoutes } from "./routes/runs.js";
 
 export function createApp({ port, dir, provider = codex, origin, consent }) {
   const agent = createPlanner(provider);
+  agent.visual = provider === codex && fs.existsSync(dir + "/visual-enabled");
   const base = "http://127.0.0.1:" + port;
   const { store, allRuns, save, close } = openStore(dir);
   const browsers = new Map();

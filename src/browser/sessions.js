@@ -1,3 +1,4 @@
+import { visualFrame } from "./visual.js";
 import { waitForCards } from "./discovery.js";
 import { filterOptions } from "./filter-options.js";
 import { assert as ensure } from "../domain/validation.js";
@@ -304,8 +305,10 @@ export function createSessions(vault, env = {}) {
           if (
             site === "web" &&
             !demo &&
-            !options.blind &&
-            /发现页|角色列表|首页.*feed/i.test(options.goal || "") &&
+            (options.visual || !options.blind) &&
+            /发现页|角色列表|首页.*feed/i.test(
+              options.goal || (options.visual ? "发现页" : ""),
+            ) &&
             (await p
               .locator(
                 '[aria-label="Filter characters"],main a[href^="/characters/"]',
@@ -326,7 +329,15 @@ export function createSessions(vault, env = {}) {
               p,
               options.goal,
               options.path,
-              options.choose,
+              options.visual && options.choose
+                ? async (labels, route) =>
+                    options.choose(
+                      labels,
+                      route,
+                      await visualFrame(p, site, labels).catch(() => undefined),
+                    )
+                : options.choose,
+              options.visual,
             );
           }
           outline[site] = await p.evaluate(
@@ -373,6 +384,16 @@ export function createSessions(vault, env = {}) {
           ) {
             outline[site].filterOptions = await filterOptions(p);
             await check(p);
+          }
+          if (options.visual && !demo && !loginGate(outline[site].text)) {
+            const labels = options.blind
+              ? outline[site].landmarks
+              : outline[site].controls.map((c) => c[2]);
+            const image = await visualFrame(p, site, labels).catch(
+              () => undefined,
+            );
+            if (image)
+              Object.defineProperty(outline[site], "visual", { value: image });
           }
           if (navigation) await check(p);
           if (navigation) outline[site].navigation = navigation;

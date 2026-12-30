@@ -17,7 +17,13 @@ export async function invoke(a, prompt, schema, image) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "relay-plan-"));
   try {
     fs.writeFileSync(tmp + "/schema", JSON.stringify(schema));
-    if (image) fs.writeFileSync(tmp + "/feedback.jpg", image, { mode: 0o600 });
+    const images = (Array.isArray(image) ? image : [image])
+      .filter(Boolean)
+      .map((bytes, i) => {
+        const file = tmp + "/frame-" + i + ".jpg";
+        fs.writeFileSync(file, bytes, { mode: 0o600 });
+        return file;
+      });
     const args = [
       "exec",
       "--ephemeral",
@@ -32,7 +38,7 @@ export async function invoke(a, prompt, schema, image) {
       "-c",
       'model_reasoning_effort="low"',
       ...(a.model ? ["--model", a.model] : []),
-      ...(image ? ["--image", tmp + "/feedback.jpg"] : []),
+      ...images.flatMap((file) => ["--image", file]),
       "--output-schema",
       tmp + "/schema",
       "-o",

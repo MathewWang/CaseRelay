@@ -86,7 +86,7 @@ export async function visitMenu(page, label) {
   await page.locator(selector).nth(target[0].index).click({ timeout: 3500 });
   await page.waitForTimeout(600);
 }
-export async function explore(page, goal, path = [], choose) {
+export async function explore(page, goal, path = [], choose, visual = false) {
   const route = [];
   let reason = "";
   for (let i = 0; i < 4; i++) {
@@ -114,7 +114,15 @@ export async function explore(page, goal, path = [], choose) {
         .map((x) => ({ ...x, weight: score(x.label, goal) }))
         .sort((a, b) => b.weight - a.weight);
       next = ranked[0];
-      if (!next.weight || next.weight === ranked[1]?.weight) {
+      if (visual && choose && i === 0) {
+        const label = await choose(
+          choices.map((x) => x.label),
+          route,
+        );
+        const pick = choices.find((x) => x.label === label);
+        if (pick) next = pick;
+        else if (!next.weight || next.weight === ranked[1]?.weight) break;
+      } else if (!next.weight || next.weight === ranked[1]?.weight) {
         if (!choose || i > 1) break;
         const label = await choose(
           choices.map((x) => x.label),

@@ -87,13 +87,17 @@ export const planningRoutes = {
       "导航路径最多四层，每层最多 48 个字符",
     );
     const path = manual.length ? manual : d.rediscover ? [] : remembered;
+    const visual = agent.visual && !demo && !d.dataPlan;
     const outline = await sessions.inspect(urls, demo, use, {
+      visual,
       filters: !!d.caseLimit,
       goal: blind ? "" : goal,
       blind,
       path,
-      choose: (labels, route) =>
-        agent.chooseMenu(state.agent, goal, labels, route).catch(() => ""),
+      choose: (labels, route, image) =>
+        agent
+          .chooseMenu(state.agent, goal, labels, route, image)
+          .catch(() => ""),
     });
     const loginRequired = Object.keys(outline).filter((site) =>
       loginGate(outline[site].text),

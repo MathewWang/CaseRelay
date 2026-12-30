@@ -57,7 +57,7 @@ export async function blindPlan(outline, agent, config, focus, limit = 3) {
     fallback = false;
   if (Object.keys(candidates).length) {
     try {
-      picks = await agent.pickLandmarks(config, candidates, focus);
+      picks = await agent.pickLandmarks(config, candidates, focus, outline);
     } catch {
       fallback = true;
     }
