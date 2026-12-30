@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { projectKey } from "./projects";
+import TestData from "../shared/TestData.vue";
 import RoutineActions from "./RoutineActions.vue";
 import { computed, onMounted, ref } from "vue";
 import { team, type Routine, type Device, type Task } from "./client";
@@ -22,6 +23,7 @@ const items = ref<Routine[]>([]),
 const key = ref(""),
   title = ref(""),
   goal = ref(""),
+  dataPlan = ref(""),
   id = ref(""),
   sites = ref<string[]>([]);
 const target = computed(() => props.targets.find((d) => d.key === key.value));
@@ -33,6 +35,7 @@ function edit(r?: Routine) {
   id.value = r?.id || "";
   title.value = r?.title || "";
   goal.value = r?.goal || "";
+  dataPlan.value = r?.dataPlan || "";
   key.value = r
     ? projectKey(r.device, r.projectId)
     : props.initial || props.targets[0]?.key || "";
@@ -68,6 +71,7 @@ async function save() {
     sites: sites.value,
     title: title.value,
     goal: goal.value,
+    dataPlan: dataPlan.value.trim(),
   });
   items.value = [saved, ...items.value.filter((r) => r.id !== saved.id)];
   emit("changed");
@@ -134,6 +138,9 @@ onMounted(() => {
           placeholder="描述要检查的流程和预期结果"
         />
       </label>
+      <TestData v-model="dataPlan" /><small
+        >修改构造说明后需要重新生成并确认用例。触发后说明对团队可见。</small
+      >
       <div class="row">
         <button
           type="button"
@@ -165,6 +172,7 @@ onMounted(() => {
           }}</small
         >
         <p>{{ r.goal }}</p>
+        <p v-if="r.dataPlan">自建数据 · {{ r.dataPlan }}</p>
         <div class="row">
           <RoutineActions
             :routine="r"

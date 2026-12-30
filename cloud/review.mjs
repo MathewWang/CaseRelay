@@ -1,3 +1,4 @@
+import { checkDataPlan } from "../src/domain/test-data.js";
 import { validate } from "../src/domain/plan.js";
 import { validateBlind } from "../src/domain/blind.js";
 import { groupCases } from "../src/domain/cases.js";
@@ -21,6 +22,7 @@ export function confirmPlan(task, edits) {
       steps: steps.map((s) => s.site + " · " + s.caseName + " · " + s.label),
     };
   }
+  if (report.inputs) checkDataPlan(report.inputs, task.dataPlan);
   return {
     ...task,
     report,
@@ -37,6 +39,7 @@ export function matchesRoutine(task, r) {
     task.device === r.device &&
     task.projectId === r.projectId &&
     task.goal === r.goal &&
+    (task.dataPlan || "") === (r.dataPlan || "") &&
     JSON.stringify(task.sites) === JSON.stringify(r.sites)
   );
 }

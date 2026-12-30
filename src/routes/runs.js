@@ -1,3 +1,4 @@
+import { checkDataPlan } from "../domain/test-data.js";
 import { assert, short, selectedEnv, addresses } from "../domain/validation.js";
 import { groupCases, setupFor } from "../domain/cases.js";
 import { validate } from "../domain/plan.js";
@@ -99,6 +100,8 @@ export const runRoutes = {
       }
     }
     if (d.blind) validateBlind(plan);
+    if (!demo && d.goal)
+      checkDataPlan([...(retest?.setup || []), ...plan], d.dataPlan);
     assert(plan.length && short(d.title), "请配置站点并填写任务名");
     let now = Date.now();
     while (allRuns().some((r) => r.id === now)) now++;
@@ -108,6 +111,7 @@ export const runRoutes = {
       blind: d.blind === true,
       ...(d.goal
         ? {
+            dataPlan: String(d.dataPlan || "").slice(0, 1000),
             goal: String(d.goal).slice(0, 1500),
             agentName: state.agent.name,
             pending: Array.isArray(d.pending)

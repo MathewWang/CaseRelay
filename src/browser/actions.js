@@ -1,6 +1,21 @@
+import {
+  dataContext,
+  guardedClick,
+  guardedFill,
+  verifyRecord,
+  readClick,
+} from "./test-data.js";
+import { marker, protect } from "../domain/test-data.js";
 import { assert as ensure } from "../domain/validation.js";
 import { visitMenu } from "../browser/navigation.js";
-export async function perform(page, c, url) {
+export async function perform(page, c, url, state = dataContext()) {
+  if (state)
+    c = {
+      ...c,
+      value: c.value?.replaceAll(marker, state.key),
+      target: c.target?.replaceAll(marker, state.key),
+    };
+
   const { action, target, value } = c;
   await page.bringToFront();
   if (action === "open" || action === "reload") {
@@ -21,7 +36,14 @@ export async function perform(page, c, url) {
   );
   if (action === "menu") return visitMenu(page, target);
   if (action === "click") {
+    if (state && (await guardedClick(page, c, state))) return;
     const opts = { name: target, exact: true };
+    const tab = page.getByRole("tab", opts).filter({ visible: true });
+    if ((await tab.count()) === 1) {
+      if ((await tab.getAttribute("aria-selected")) === "true") return;
+      if (state) await readClick(tab, target);
+      return tab.click();
+    }
     const interactive = page
       .getByRole("button", opts)
       .or(page.getByRole("link", opts))
@@ -37,6 +59,7 @@ export async function perform(page, c, url) {
       throw Error(
         "匹配到 " + count + " 个可见目标「" + target + "」，需补充定位范围",
       );
+    if (state) await readClick(locator, target);
     await locator.click();
   } else if (action === "fill") {
     const opts = { exact: true };
@@ -47,9 +70,21 @@ export async function perform(page, c, url) {
       .filter({ visible: true });
     await el.waitFor();
     ensure((await el.getAttribute("type")) !== "password", "密码需手动输入");
+    if (state) return guardedFill(page, c, state, el);
     await el.fill(value);
-  } else if (action === "enter") await page.keyboard.press("Enter");
-  else {
+  } else if (action === "enter") {
+    protect(!state, "禁止回车隐式提交");
+    await page.keyboard.press("Enter");
+  } else {
+    if (state && target === state.key && action === "see")
+      return verifyRecord(page, c.site, state);
+    if (state && target === state.key && action === "absent" && state.cleaned) {
+      protect(c.site === "web", "请回到原站点确认清理结果");
+      await page
+        .getByText(state.key, { exact: true })
+        .waitFor({ state: "hidden" });
+      return;
+    }
     const loc = page
       .getByText(target, { exact: false })
       .filter({ visible: true })

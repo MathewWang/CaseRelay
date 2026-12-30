@@ -44,6 +44,15 @@ export async function executeCases(r, { prepare, closePages, step, save }) {
             if (!out.ok && r.goal) break;
           }
         }
+        const stopped = [...attempt.setup, ...attempt.results].find(
+          (s) => s.protected,
+        );
+        if (stopped) {
+          g.status = attempt.status = "blocked";
+          g.reason = stopped.error;
+          r.error = g.reason;
+          break;
+        }
         const setupFailed = attempt.setup.some((s) => !s.ok);
         const ok = !setupFailed && attempt.results.every((s) => s.ok);
         attempt.status = ok ? "passed" : setupFailed ? "blocked" : "failed";

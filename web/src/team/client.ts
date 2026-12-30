@@ -16,6 +16,7 @@ export type Link = {
   sites: string[];
 };
 export type Device = Link & {
+  upgradeRequired?: boolean;
   projects?: Link[];
   limit?: number;
   used?: number;
@@ -43,6 +44,7 @@ export type Routine = {
   generated?: number;
   sourceId?: string;
   title: string;
+  dataPlan?: string;
   goal: string;
   device: string;
   projectId?: string;
@@ -61,6 +63,7 @@ export type Task = {
   device: string;
   projectId?: string;
   created: number;
+  dataPlan?: string;
   goal: string;
   parentId?: string;
   finishNote?: string;

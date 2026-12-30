@@ -1,3 +1,4 @@
+import { dataContext } from "../browser/test-data.js";
 import { perform } from "../browser/actions.js";
 import { addresses } from "../domain/validation.js";
 export function createSteps(r, { browser, sessions, base, dir, save }) {
@@ -44,8 +45,15 @@ export function createSteps(r, { browser, sessions, base, dir, save }) {
     r.step = phase + " · " + c.label;
     save();
     const res = { label: c.label, ok: true };
+    if (!r.demo && r.goal) {
+      if (!runtime.data || runtime.lastCase !== c.caseName) {
+        runtime.data = dataContext(r.dataPlan);
+        runtime.lastCase = c.caseName;
+      }
+      res.label = c.label.replaceAll("{{testData}}", runtime.data.key);
+    }
     try {
-      if (r.goal) await perform(p, c, urls[c.site]);
+      if (r.goal) await perform(p, c, urls[c.site], runtime.data || null);
       else if (c.kind === "post") {
         await admin.goto(base + "/admin?id=" + r.id + (r.bug ? "&bug" : ""));
         await admin.getByPlaceholder("活动标题").fill(name);
@@ -82,9 +90,13 @@ export function createSteps(r, { browser, sessions, base, dir, save }) {
         else await p.locator("body").filter({ hasText: /\S/ }).waitFor();
       }
     } catch (e) {
-      if (p.relaySession && !e.message.includes("登录会话"))
+      if (
+        !runtime.data?.wrote &&
+        p.relaySession &&
+        !e.message.includes("登录会话")
+      )
         await p.relaySession.check(p);
-      if (e.message.includes("登录会话")) throw e;
+      if (!runtime.data?.wrote && e.message.includes("登录会话")) throw e;
       res.ok = false;
       const msg = String(e.message)
         .split("\n")[0]
@@ -96,6 +108,12 @@ export function createSteps(r, { browser, sessions, base, dir, save }) {
         e.name === "TimeoutError" && ["see", "absent"].includes(c.action)
           ? "页面验证未通过"
           : "浏览器操作失败";
+      if (e.cause === "data-policy" || runtime.data?.wrote) {
+        res.protected = true;
+        res.category = "测试数据保护";
+        if (runtime.data?.wrote)
+          res.error += " · 请核对并清理 " + runtime.data.key + "，未自动重试";
+      }
     }
     await p.waitForTimeout(250).catch(() => {});
     try {

@@ -26,6 +26,7 @@ import {
 } from "./client";
 import { usePullDays, type Pull } from "./pr-days";
 import { catalog, projectKey, type ProjectOption } from "./projects";
+import TestData from "../shared/TestData.vue";
 import Dashboard from "./Dashboard.vue";
 import FollowUp from "./FollowUp.vue";
 import RoutineManager from "./RoutineManager.vue";
@@ -51,6 +52,8 @@ const selected = ref(""),
   screens = ref(false),
   pr = ref(""),
   goal = ref(""),
+  dataPlan = ref(""),
+  custom = ref(false),
   blind = ref(false),
   sites = ref<string[]>([]);
 const {
@@ -406,6 +409,8 @@ function openTask() {
   date.value = "";
   requestId.value = undefined;
   goal.value = "";
+  dataPlan.value = "";
+  custom.value = false;
   reset();
   prMessage.value = "";
   sites.value = device.value?.sites.slice() || [];
@@ -447,6 +452,8 @@ async function revise(t: Task) {
   pr.value = t.pr ? String(t.pr) : "";
   blind.value = !t.pr;
   goal.value = t.goal;
+  dataPlan.value = t.dataPlan || "";
+  custom.value = !t.pr && !!t.dataPlan;
 }
 function progressText(t: Task) {
   if (t.status === "review") return "请核对下方用例，确认后仍需手动开始测试。";
@@ -466,6 +473,9 @@ function progressText(t: Task) {
   return t.progress || "已加入云端队列，等待本机领取。";
 }
 async function create() {
+  const instructions =
+    blind.value && !custom.value ? "" : dataPlan.value.trim();
+  if (custom.value && !instructions) throw Error("请填写测试数据构造说明");
   if (!sites.value.length) throw Error("请至少选择一个站点");
   if (!blind.value && chosen.value.length) {
     const numbers = [...chosen.value].sort((a, b) => b - a);
@@ -474,6 +484,7 @@ async function create() {
       projectId: device.value!.projectId,
       sites: sites.value,
       goal: goal.value,
+      dataPlan: instructions,
       day: chosenDay.value,
       by: by.value,
       total: numbers.length,
@@ -520,6 +531,7 @@ async function create() {
     projectId: device.value!.projectId,
     pr: number,
     goal: goal.value,
+    dataPlan: instructions,
     sites: sites.value,
   });
   await wake();
@@ -642,6 +654,10 @@ async function readPR() {
           <LogOut :size="17" />
         </button>
       </header>
+      <p v-if="device?.upgradeRequired" class="hint err">
+        请更新并重启本机
+        Runner。为保护线上用户数据，旧版设备已暂停领取测试任务。
+      </p>
       <Dashboard
         :key="batch + selected"
         :projects="projects"
@@ -927,11 +943,28 @@ npm start</pre>
                   <button
                     :class="{ on: !blind }"
                     :disabled="!device?.repo"
-                    @click="blind = false"
+                    @click="
+                      blind = false;
+                      custom = false;
+                    "
                   >
                     <GitPullRequest :size="15" />PR 测试</button
-                  ><button :class="{ on: blind }" @click="blind = true">
-                    盲测回归
+                  ><button
+                    :class="{ on: blind && !custom }"
+                    @click="
+                      blind = true;
+                      custom = false;
+                    "
+                  >
+                    盲测回归</button
+                  ><button
+                    :class="{ on: custom }"
+                    @click="
+                      blind = true;
+                      custom = true;
+                    "
+                  >
+                    自建数据回归
                   </button>
                 </div>
                 <template v-if="!blind"
@@ -1038,7 +1071,7 @@ npm start</pre>
                     <button @click="clearDay">清空选择</button>
                   </div>
                 </template>
-                <p v-else class="hint">
+                <p v-else-if="!custom" class="hint">
                   每站 1 条用例，检查主要文字及刷新后可见性，不点击或提交表单。
                 </p>
                 <label
@@ -1048,14 +1081,23 @@ npm start</pre>
                     rows="3"
                   />
                 </label>
+                <TestData
+                  v-if="!blind || custom"
+                  v-model="dataPlan"
+                  :required="custom"
+                />
+                <small v-if="!blind || custom"
+                  >说明团队可见。每条用例使用独立标识，写入后出现异常将停止并提示核对。</small
+                >
                 <small
-                  ><span v-if="!blind"
+                  ><span v-if="!blind || custom"
                     >仅 P0 / P1，{{
-                      chosen.length ? "批量每个 PR 最多 1 条" : "最多 2 条"
+                      !blind && chosen.length
+                        ? "批量每个 PR 最多 1 条"
+                        : "最多 2 条"
                     }}。</span
                   >候选文字、选中的 PR 补丁及已配置的源码会交给个人
-                  Agent。确认用例后需手动开始测试，失败最多尝试 3
-                  次。请使用可重复操作的测试数据。</small
+                  Agent。确认用例后需手动开始测试，失败最多尝试 3 次。</small
                 >
               </template>
               <template v-else-if="current"
@@ -1072,6 +1114,13 @@ npm start</pre>
                   手动刷新用例 · 确认新版后更新固定任务
                 </p>
                 <p>{{ current.goal }}</p>
+                <div class="hint" v-if="current.dataPlan">
+                  <b>仅操作本次自建数据</b>
+                  <p style="white-space: pre-wrap; overflow-wrap: anywhere">
+                    {{ current.dataPlan }}
+                  </p>
+                  执行时自动替换唯一标识。请核对创建、验证和清理步骤。
+                </div>
                 <p>{{ current.report?.summary }}</p>
                 <p v-for="c in current.report?.changes" :key="c.number">
                   #{{ c.number }} {{ c.title }} · {{ c.sha.slice(0, 8) }} ·

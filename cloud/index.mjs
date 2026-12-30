@@ -302,7 +302,8 @@ async function team(user, name, b) {
           const task = {
             id,
             parentId: old.id,
-            readOnlyBlind: !old.pr && !old.routineId,
+            dataPlan: old.dataPlan,
+            readOnlyBlind: !old.pr && !old.routineId && !old.dataPlan,
             itemIndex: b.index,
             created: Date.now(),
             owner: user,
@@ -314,6 +315,7 @@ async function team(user, name, b) {
             sites:
               !old.pr &&
               !old.routineId &&
+              !old.dataPlan &&
               old.sites.includes(item.name?.split(" · ")[0])
                 ? [item.name.split(" · ")[0]]
                 : sites,
@@ -397,6 +399,7 @@ async function team(user, name, b) {
         title,
         routineId,
         routineTitle,
+        dataPlan: old.dataPlan,
         sourceId: old.id,
         status: "queued",
       };
@@ -432,6 +435,8 @@ async function team(user, name, b) {
           sites.length === routine.sites.length,
           "站点已变更，请编辑固定任务",
         );
+      const dataPlan = String(b.dataPlan ?? "").trim();
+      check(dataPlan.length <= 1000, "测试数据构造说明最多 1000 字");
       if (save) {
         const title = short(b.title),
           goal = short(b.goal);
@@ -445,11 +450,13 @@ async function team(user, name, b) {
           routine.device === d.id &&
           routine.projectId === target.projectId &&
           routine.goal === goal &&
+          (routine.dataPlan || "") === dataPlan &&
           JSON.stringify(sites) === JSON.stringify(routine.sites);
         const item = {
           ...(same ? routine : { revision: randomUUID() }),
           id,
           title,
+          dataPlan,
           goal,
           device: d.id,
           projectId: target.projectId,
@@ -475,6 +482,7 @@ async function team(user, name, b) {
         projectId: target.projectId,
         sites,
         pr,
+        dataPlan,
         goal: short(b.goal),
         ...(trigger
           ? {
@@ -487,7 +495,13 @@ async function team(user, name, b) {
         title:
           target.project +
           " · " +
-          (trigger ? routine.title : pr ? "PR #" + pr : "盲测回归"),
+          (trigger
+            ? routine.title
+            : pr
+              ? "PR #" + pr
+              : dataPlan
+                ? "自建数据回归"
+                : "盲测回归"),
         status: "queued",
       });
       if (b.action === "createDay") {
@@ -660,6 +674,7 @@ async function team(user, name, b) {
               project: task.project,
               sites: task.sites,
               title: change.next.project + " · " + change.next.title,
+              dataPlan: task.dataPlan,
               goal: task.goal,
               pr: 0,
               routineId: task.routineId,
@@ -744,11 +759,22 @@ async function runner(token, b) {
     return { device: publicDevice(updated) };
   }
   if (b.action === "poll") {
+    // Never dispatch work to a runner that lacks the execution guard.
+    if (b.dataPolicy !== 1) {
+      if (!d.upgradeRequired)
+        await put("devices", d.id, { ...d, upgradeRequired: true, seen: 0 }, d);
+      return { tasks: [], upgradeRequired: true };
+    }
     if (b.multi) {
       const used =
         Number.isInteger(b.used) && b.used >= 0 && b.used <= 4 ? b.used : 0;
-      if (Date.now() - d.seen > 45000 || d.used !== used)
-        await put("devices", d.id, { ...d, used, seen: Date.now() }, d);
+      if (d.upgradeRequired || Date.now() - d.seen > 45000 || d.used !== used)
+        await put(
+          "devices",
+          d.id,
+          { ...d, upgradeRequired: false, used, seen: Date.now() },
+          d,
+        );
       const tasks = await list("queue/" + d.id, 10000, true);
       const rank = { running: 0, planning: 1, approved: 2, queued: 3 };
       const picked = new Map();

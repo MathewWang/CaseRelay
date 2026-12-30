@@ -29,6 +29,7 @@ export const planningRoutes = {
     const goal = [
       ...diffs.map((p) => p.title),
       short(d.scope),
+      String(d.dataPlan || "").slice(0, 1000),
       String(d.goal).slice(0, 1500),
     ].join(" ");
     const key = JSON.stringify([
@@ -89,6 +90,7 @@ export const planningRoutes = {
             demo,
             diffs,
             supplement: d.supplement,
+            dataPlan: String(d.dataPlan || "").slice(0, 1000),
             caseLimit: d.caseLimit,
             scope: short(d.scope),
             goal: String(d.goal).slice(0, 1500),

@@ -23,7 +23,7 @@ const site = http
   .createServer((req, res) => {
     res.setHeader("Content-Type", "text/html;charset=utf-8");
     res.end(
-      "<main><h1>商品目录</h1><button onclick=\"document.querySelector('p').textContent='本月已归档'\">归档</button><p>待处理</p></main>",
+      "<main><h1>商品目录</h1><button onclick=\"document.querySelector('p').textContent='本月已归档'\">查看详情</button><p>待处理</p></main>",
     );
   })
   .listen(14348, "127.0.0.1");
@@ -38,7 +38,7 @@ const files = [
   {
     filename: "List.tsx",
     patch:
-      '@@ -1 +1 @@\n-<button>归档</button>\n+<button onClick={()=>setMessage("本月已归档")}>归档</button>',
+      '@@ -1 +1 @@\n-<button>查看详情</button>\n+<button onClick={()=>setMessage("本月已归档")}>查看详情</button>',
   },
 ];
 fs.writeFileSync(
@@ -84,7 +84,7 @@ try {
     await p.fill("#prNumber", "42");
     await click("添加 PR");
     await p.locator("#ghArea input:checked").waitFor();
-    assert.equal(await p.locator("textarea").inputValue(), "");
+    assert.equal(await p.getByLabel(/测试目标/).inputValue(), "");
     await click("生成测试用例");
     await p.locator(".step,.body .err").first().waitFor({ timeout: 148000 });
     console.log(await p.locator(".body").innerText());

@@ -1,3 +1,4 @@
+import { dangerous, readAction } from "../domain/test-data.js";
 // Navigation only. Never use generic action buttons or guessed URLs.
 const selector =
   "nav a[href],aside a[href],[role=navigation] a[href],[role=tab],nav [aria-expanded],aside [aria-expanded],[role=treeitem]";
@@ -40,7 +41,15 @@ export async function menus(page) {
   );
   return rows
     .map((r) => ({ ...r, label: clean(r.label) }))
-    .filter((r) => r.label && r.label.length <= 48 && !unsafe.test(r.label));
+    .filter(
+      (r) =>
+        r.label &&
+        r.label.length <= 48 &&
+        !unsafe.test(r.label) &&
+        (!dangerous.test(r.label) ||
+          readAction.test(r.label) ||
+          /审核管理|审核列表|审核中心/.test(r.label)),
+    );
 }
 function score(label, goal) {
   const title = label.toLowerCase().split(/[（(]/)[0].trim(),

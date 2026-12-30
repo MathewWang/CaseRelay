@@ -88,7 +88,7 @@ try {
   await click("继续上次待补充方案");
   await click("补充条件 / 引导路径");
   await p.locator("#guide").waitFor();
-  assert.equal(await p.locator("textarea").inputValue(), goal);
+  assert.equal(await p.getByLabel(/测试目标/).inputValue(), goal);
   console.log("Navigation, replay, pending cases, restore and guidance passed");
 } finally {
   await browser?.close();

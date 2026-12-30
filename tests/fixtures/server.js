@@ -21,7 +21,7 @@ const provider = {
       });
     else if (prompt.includes("本月已归档")) {
       add("web", "open");
-      add("web", "click", "归档");
+      add("web", "click", "查看详情");
       add("web", "see", "本月已归档");
     } else if (prompt.includes("会员中心")) {
       add("web", "open");

@@ -242,6 +242,7 @@ export function attachWorker(
       const { tasks } = await send(b, {
         action: "poll",
         multi: true,
+        dataPolicy: 1,
         separateStart: true,
         used: slots.used,
       });
@@ -299,15 +300,24 @@ export function attachWorker(
       const blind =
         !task.pr &&
         !task.routineId &&
+        !task.dataPlan &&
         (!task.parentId || task.readOnlyBlind === true);
       const goal =
         task.goal ||
         (blind
           ? "检查主要标题和刷新后可见性"
-          : "按 PR 变更检查相关流程及边界条件");
+          : task.dataPlan
+            ? "按构造说明验证完整业务流程并清理测试数据"
+            : "按 PR 变更检查相关流程及边界条件");
       const scope =
         task.routineTitle ||
-        (task.parentId ? task.title : blind ? "盲测回归" : "#" + task.pr);
+        (task.parentId
+          ? task.title
+          : blind
+            ? "盲测回归"
+            : task.pr
+              ? "#" + task.pr
+              : "自建数据回归");
       let proposal;
       try {
         if (task.sourceId) {
@@ -325,6 +335,7 @@ export function attachWorker(
           );
         } else
           proposal = await local("/generate", {
+            dataPlan: task.dataPlan,
             goal,
             sites: task.sites,
             scope,
@@ -393,6 +404,7 @@ export function attachWorker(
           const proposal = JSON.parse(fs.readFileSync(planFile));
           if (task.planInputs) proposal.steps = task.planInputs;
           proposal.title = task.title;
+          proposal.dataPlan = task.dataPlan || "";
           // Attach the cloud ID before persisting. Recovery can never create a second run.
           routes["/run"](
             {

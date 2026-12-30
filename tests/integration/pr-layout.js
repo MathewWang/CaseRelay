@@ -117,6 +117,16 @@ try {
   await search.fill(blocked.goal);
   await page.locator("tbody tr").first().waitFor();
   await search.clear();
+  await page.getByText("新建任务", { exact: true }).click();
+  await page.getByText("自建数据回归", { exact: true }).click();
+  await page.getByText("填入剧本审核示例").click();
+  assert.match(
+    await page.getByLabel(/测试数据构造说明/).inputValue(),
+    /\{\{testData\}\}/,
+  );
+  await page.getByText("盲测回归", { exact: true }).click();
+  assert.equal(await page.getByLabel(/测试数据构造说明/).count(), 0);
+  await page.locator(".drawer .head button").click();
   await page.getByText("固定常用测试任务").click();
   await page.getByText("使用首页 Feed 示例").waitFor();
   await page.locator(".drawer .head button").click();
@@ -150,7 +160,7 @@ try {
   await page.getByText(/方案未通过步骤校验/).waitFor();
   await page.getByText("调整并重新生成", { exact: true }).click();
   assert.equal(await page.getByPlaceholder("PR 编号").inputValue(), "42");
-  assert.equal(await page.locator(".body textarea").inputValue(), blocked.goal);
+  assert.equal(await page.getByLabel(/测试目标/).inputValue(), blocked.goal);
   await page.getByText("读取 PR", { exact: true }).click();
   const rows = page.locator(".pr-option");
   await rows.first().waitFor();
@@ -161,7 +171,7 @@ try {
   await page.getByText("读取 PR", { exact: true }).click();
   await rows.first().waitFor();
   assert.equal(authorizations, 2);
-  assert.equal(await page.locator(".body textarea").inputValue(), blocked.goal);
+  assert.equal(await page.getByLabel(/测试目标/).inputValue(), blocked.goal);
   assert.equal(await page.getByPlaceholder("PR 编号").inputValue(), "42");
   for (const width of [1280, 585, 390, 320]) {
     await page.setViewportSize({ width, height: 800 });
@@ -197,8 +207,10 @@ try {
     3,
   );
   await rows.nth(1).click();
+  await page.getByLabel(/测试数据构造说明/).fill("仅新建测试剧本并清理");
   await page.getByText("为 2 个 PR 生成用例", { exact: true }).click();
   await page.getByText("返回全部任务", { exact: true }).waitFor();
+  assert.equal(submission.dataPlan, "仅新建测试剧本并清理");
   assert.deepEqual(submission.numbers, [10079, 10077]);
   assert.equal(submission.day, "2026-12-30");
   assert.equal(submission.by, "merged");

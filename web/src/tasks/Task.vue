@@ -10,6 +10,7 @@ import {
   hasReview,
   update,
 } from "../workspace";
+import TestData from "../shared/TestData.vue";
 import Drawer from "../shared/Drawer.vue";
 import Accounts from "../settings/Accounts.vue";
 import GithubPicker from "./GithubPicker.vue";
@@ -91,6 +92,7 @@ async function generate() {
       route,
       rediscover,
       blind: !!draft.blind,
+      dataPlan: draft.blind ? "" : draft.dataPlan,
       scope: scope(draft),
       prs,
     });
@@ -140,6 +142,7 @@ async function submit(now = false) {
           ...payload,
           blind: !!d.value.blind,
           goal: effectiveGoal,
+          dataPlan: d.value.blind ? "" : d.value.dataPlan,
           changes,
           pending,
           summary,
@@ -245,6 +248,7 @@ async function submit(now = false) {
           "
         />
       </label>
+      <TestData v-if="!d.demo && !d.blind" v-model="d.dataPlan" />
       <label
         ><input v-model="d.visible" type="checkbox" />显示 Chrome
         窗口，观察执行过程</label

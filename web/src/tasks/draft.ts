@@ -4,6 +4,7 @@ export const sites: Site[] = ["admin", "web"];
 export interface Draft {
   demo: boolean;
   blind: boolean;
+  dataPlan?: string;
   goal: string;
   route: string;
   rediscover: boolean;
