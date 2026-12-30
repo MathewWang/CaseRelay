@@ -89,7 +89,8 @@ try {
     await p.locator(".step,.body .err").first().waitFor({ timeout: 148000 });
     console.log(await p.locator(".body").innerText());
     await p.getByText(/已读取 1\/1/).waitFor();
-    await click("确认并立即执行");
+    await click("确认用例");
+    await click("开始测试");
     await p.getByText("重新测试", { exact: true }).waitFor({ timeout: 30000 });
     const r = records(dir).runs[0];
     assert.equal(r.status, "passed");

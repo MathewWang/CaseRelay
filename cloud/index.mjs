@@ -1,3 +1,4 @@
+import { confirmPlan, matchesRoutine } from "./review.mjs";
 import { finalItem, unresolved, summarize, settle } from "./followup.mjs";
 import {
   DynamoDBClient,
@@ -45,7 +46,7 @@ function record(pk, sk, value, previous) {
   }
   return item;
 }
-async function put(pk, sk, value, previous, parentChange) {
+async function put(pk, sk, value, previous, parentChange, routineChange) {
   const item = record(pk, sk, value, previous);
   if (pk === "tasks") {
     const Key = key("queue/" + value.device, sk);
@@ -85,20 +86,53 @@ async function put(pk, sk, value, previous, parentChange) {
           parentChange.old,
         ),
       });
-    // Publish the reference only with a complete, reviewable plan for this revision.
-    if (value.status === "review" && value.routineId && !value.sourceId) {
-      const partition = "routines/" + value.owner;
+    const partition = "routines/" + value.owner;
+    if (
+      value.routineId &&
+      !value.sourceId &&
+      ["review", "cancelled"].includes(value.status)
+    ) {
       const r = await get(partition, value.routineId);
-      if (r && r.revision === value.revision) {
-        TransactItems.push({
-          Put: record(
-            partition,
-            r.id,
-            { ...r, sourceId: sk, generated: Date.now() },
-            r,
-          ),
-        });
+      if (matchesRoutine(value, r)) {
+        if (value.status === "review")
+          routineChange = { old: r, next: { ...r, draftId: sk } };
+        else if (r.draftId === sk)
+          routineChange = { old: r, next: { ...r, draftId: undefined } };
       }
+    }
+    if (routineChange) {
+      const { old, next } = routineChange;
+      const priorId =
+        value.status === "confirmed"
+          ? old.confirmedId
+          : value.status === "review"
+            ? old.draftId
+            : null;
+      if (priorId && priorId !== sk) {
+        const prior = await get("tasks", priorId);
+        if (
+          prior &&
+          prior.status === value.status &&
+          prior.owner === value.owner &&
+          matchesRoutine(prior, old)
+        ) {
+          TransactItems.push({
+            Put: record(
+              "tasks",
+              priorId,
+              {
+                ...prior,
+                status: "archived",
+                progress: "已有新版用例，原方案已存档",
+              },
+              prior,
+            ),
+          });
+        }
+      }
+      TransactItems.push({
+        Put: record(partition, old.id, next, old),
+      });
     }
     await db.send(new TransactWriteItemsCommand({ TransactItems }));
   } else await db.send(new PutItemCommand(item));
@@ -155,7 +189,7 @@ async function team(user, name, b) {
         routines: await list(routines, 10000),
         devices: (await list("devices")).map(publicDevice),
         tasks: (await list("tasks", b.batch ? 10000 : 100, false, b.batch)).map(
-          ({ report, ...task }) => ({
+          ({ report, planInputs, legacySteps, ...task }) => ({
             ...task,
             ...(!task.parentId &&
             ["partial", "failed", "blocked"].includes(task.status)
@@ -403,28 +437,12 @@ async function team(user, name, b) {
         await put(routines, id, item, routine);
         return item;
       }
-      let sourceId = trigger && !refresh ? routine.sourceId : undefined;
-      // Before revisions existed, plans were only linked from the task history.
-      if (trigger && !refresh && !sourceId && !routine.revision) {
-        sourceId = (await list("tasks")).find(
-          (t) =>
-            t.owner === user &&
-            t.routineId === routine.id &&
-            t.device === d.id &&
-            t.projectId === target.projectId &&
-            t.goal === routine.goal &&
-            JSON.stringify(t.sites) === JSON.stringify(sites) &&
-            t.report?.steps?.length &&
-            !["blocked", "cancelled"].includes(t.status),
-        )?.id;
-        if (sourceId)
-          await put(
-            routines,
-            routine.id,
-            { ...routine, sourceId, generated: Number(sourceId.split("-")[0]) },
-            routine,
-          );
+      if (trigger && routine.draftId && !refresh) {
+        const draft = await get("tasks", routine.draftId);
+        if (draft?.status === "review") return draft;
       }
+      if (trigger && !refresh && routine.confirmedId)
+        return get("tasks", routine.confirmedId);
       const makeTask = (pr, id, created) => ({
         id,
         created,
@@ -442,7 +460,6 @@ async function team(user, name, b) {
               routineTitle: routine.title,
               revision: routine.revision,
               refresh,
-              sourceId,
             }
           : {}),
         title:
@@ -535,21 +552,127 @@ async function team(user, name, b) {
       check(task, "任务不存在");
       return task;
     }
-    case "cancel":
+    case "confirm":
     case "approve": {
       const task = await get("tasks", b.id);
+      check(task?.owner === user);
+      let next;
+      try {
+        next = confirmPlan(task, b.inputs);
+      } catch (e) {
+        check(false, e.message);
+      }
+      let change;
+      if (task.routineId && !task.sourceId) {
+        const r = await get(routines, task.routineId);
+        check(
+          matchesRoutine(task, r) &&
+            (!r.draftId || r.draftId === task.id) &&
+            (!r.confirmedId || r.confirmedId < task.id),
+          "方案已更新，请打开固定任务的最新用例",
+        );
+        change = {
+          old: r,
+          next: {
+            ...r,
+            confirmedId: task.id,
+            draftId: undefined,
+            sourceId: undefined,
+            generated: next.confirmedAt,
+          },
+        };
+      }
+      await put("tasks", task.id, next, task, undefined, change);
+      return next;
+    }
+    case "start":
+    case "startRoutine": {
+      const repeat = b.action === "startRoutine";
+      const task = await get("tasks", b.id);
+      check(task?.owner === user);
+      const d = await get("devices", task.device);
       check(
-        task &&
-          task.owner === user &&
-          (b.action === "cancel"
-            ? ["queued", "planning", "review"].includes(task.status)
-            : task.status === "review"),
-        "无法修改该任务",
+        d?.owner === user &&
+          (d.projects || [d]).some(
+            (p) =>
+              p.projectId === task.projectId &&
+              task.sites.every((k) => p.sites.includes(k)),
+          ),
+        "原设备或项目已失效，请重新关联",
+      );
+      let change;
+      const first = task.status === "confirmed";
+      const id = first ? task.id : Date.now() + "-" + randomUUID();
+      if (task.routineId && !task.sourceId) {
+        const r = await get(routines, task.routineId);
+        check(
+          matchesRoutine(task, r) && r.confirmedId === task.id,
+          "已确认版本已变更，请刷新后重试",
+        );
+        const last = r.lastRun && (await get("tasks", r.lastRun));
+        check(
+          !last || !statuses[last.status],
+          "此固定任务正在执行，请查看进度",
+        );
+        change = { old: r, next: { ...r, lastRun: id } };
+      } else check(!repeat);
+      check(
+        first ||
+          (repeat &&
+            change &&
+            ["passed", "partial", "completed", "blocked", "failed"].includes(
+              task.status,
+            )),
+        "请先确认用例，已开始的任务不能重复启动",
+      );
+      const next = {
+        ...(first
+          ? task
+          : {
+              id,
+              owner: user,
+              name,
+              created: Date.now(),
+              device: task.device,
+              projectId: task.projectId,
+              project: task.project,
+              sites: task.sites,
+              title: change.next.project + " · " + change.next.title,
+              goal: task.goal,
+              pr: 0,
+              routineId: task.routineId,
+              routineTitle: change.next.title,
+              revision: task.revision,
+              sourceId: task.id,
+              confirmedAt: task.confirmedAt,
+            }),
+        planRef: task.id,
+        planInputs: task.planInputs || task.report?.inputs,
+        legacySteps:
+          task.legacySteps ||
+          (!task.planInputs && !task.report?.inputs
+            ? task.report?.steps
+            : undefined),
+        status: "approved",
+        progress: "已开始测试，等待执行设备",
+        updated: Date.now(),
+      };
+      await put("tasks", id, next, first ? task : undefined, undefined, change);
+      return next;
+    }
+    case "cancel": {
+      const task = await get("tasks", b.id);
+      check(
+        task?.owner === user &&
+          (["queued", "planning", "review"].includes(task.status) ||
+            (task.status === "confirmed" &&
+              (!task.routineId || task.sourceId))),
+        "无法取消该任务",
       );
       await put(
         "tasks",
         task.id,
-        { ...task, status: b.action === "cancel" ? "cancelled" : "approved" },
+        { ...task, status: "cancelled", progress: "已取消" },
         task,
       );
       return {};
@@ -615,7 +738,12 @@ async function runner(token, b) {
       const work = await Promise.all(
         [...picked.values()].map(async (t) => {
           const task = await get("tasks", t.id);
-          if (!task || !statuses[task.status]) return null;
+          if (
+            !task ||
+            !statuses[task.status] ||
+            (task.planRef && !b.separateStart)
+          )
+            return null;
           const { report, ...rest } = task;
           return rest;
         }),
@@ -627,7 +755,9 @@ async function runner(token, b) {
     const tasks = (await list("queue/" + d.id)).reverse();
     const task = tasks.find((t) => t.status !== "queued") || tasks[0];
     if (!task) return {};
-    const { report, ...work } = await get("tasks", task.id);
+    const saved = await get("tasks", task.id);
+    if (!saved || saved.planRef) return {};
+    const { report, ...work } = saved;
     return { task: work };
   }
   const task = await get("tasks", b.id);

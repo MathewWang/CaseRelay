@@ -69,10 +69,12 @@ test("retest reconstructs navigation without replaying stale edits across reload
     ["open", "menu"],
   );
 });
-test("timeout approvals respect queue order and prevent overlapping runs", async () => {
+test("only explicitly started tasks enter the queue, even after a legacy deadline", async () => {
   const tasks = [
     { id: 2, status: "queued" },
-    { id: 1, status: "waiting", deadline: 0 },
+    { id: 1, status: "queued" },
+    { id: 3, status: "waiting", deadline: 0 },
+    { id: 4, status: "confirmed", deadline: 0 },
   ];
   const started = [];
   let resume;
@@ -88,7 +90,10 @@ test("timeout approvals respect queue order and prevent overlapping runs", async
   queue.tick();
   queue.tick();
   assert.deepEqual(started, [1]);
-  assert.equal(tasks[1].approval, "超时无异议");
+  assert.deepEqual(
+    tasks.slice(2).map((t) => t.status),
+    ["waiting", "confirmed"],
+  );
   resume();
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(started, [1, 2]);

@@ -56,6 +56,7 @@ try {
   const task = (await post("run", { ...plan, title: "订单统计", goal }))
     .runs[0];
   await post("approve", { id: task.id });
+  await post("start", { id: task.id });
   for (let n = 0; n < 30; n++) {
     const r = (await post("state")).runs[0];
     if (r.end) {
@@ -78,7 +79,10 @@ try {
   await p
     .getByText("待补充 · 未执行", { exact: true })
     .waitFor({ timeout: 150000 });
-  assert.equal(await p.getByText("确认并立即执行").count(), 0);
+  assert.equal(
+    await p.getByRole("button", { name: "确认用例", exact: true }).count(),
+    0,
+  );
   console.log(await p.locator(".body").innerText());
   await p.reload();
   await click("继续上次待补充方案");

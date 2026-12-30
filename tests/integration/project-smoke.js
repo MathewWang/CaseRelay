@@ -87,6 +87,7 @@ try {
     await post("run", id, { title: "新测试", demo: true, checks: [] })
   ).runs[0];
   await post("approve", id, { id: run.id });
+  await post("start", id, { id: run.id });
   await p.reload();
   await p.getByText("新测试").waitFor();
   await click("第二组");

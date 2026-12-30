@@ -57,6 +57,7 @@ try {
     let r = (await request("run", { title: "自检", ...proposal, steps, goal }))
       .runs[0];
     await request("approve", { id: r.id });
+    await request("start", { id: r.id });
     for (let i = 0; i < 180; i++) {
       await new Promise((r) => setTimeout(r, 1000));
       r = (await request("state")).runs[0];

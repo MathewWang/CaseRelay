@@ -30,7 +30,8 @@ try {
       if (fail) await p.getByText(/启用示例缺陷/).click();
       await click("仅做基础检查");
       await click("创建并等待确认");
-      await click("本人确认并执行");
+      await click("确认用例");
+      await click("开始测试");
       await p.getByText("重新测试", { exact: true }).waitFor();
       console.log(await p.locator(".body").innerText());
       assert.equal(await p.locator("details img").count(), fail ? 12 : 4);
@@ -59,7 +60,8 @@ try {
         await p.fill("#expected", "Welcome");
         await click("添加");
         await click("创建并等待确认");
-        await click("本人确认并执行");
+        await click("确认用例");
+        await click("开始测试");
         await clickWait();
         async function clickWait() {
           await p.getByText("重新测试", { exact: true }).waitFor();

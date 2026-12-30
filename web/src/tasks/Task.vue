@@ -119,8 +119,7 @@ async function generate() {
   }
 }
 async function submit(now = false) {
-  const { title, sites, demo, bug, visible, minutes, checks, effectiveGoal } =
-    d.value;
+  const { title, sites, demo, bug, visible, checks, effectiveGoal } = d.value;
   if (step.value === "basic" && expected.value.trim())
     return note("请先添加或清空未保存的断言");
   busy.value = true;
@@ -131,7 +130,7 @@ async function submit(now = false) {
       demo,
       bug,
       visible,
-      minutes,
+
       scope: scope(d.value),
     };
     if (step.value === "review" && p.value) {
@@ -288,14 +287,9 @@ async function submit(now = false) {
       /><button @click="add">添加</button>
     </template>
     <Review v-else-if="p" v-model="p" :draft="d" @back="step = 'scope'" />
-    <template v-if="step === 'basic' || (step === 'review' && p?.steps.length)"
-      ><h3>本人确认超时后自动执行</h3>
-      <select v-model="d.minutes">
-        <option v-for="n in [1, 5, 15, 30]" :key="n" :value="n">
-          {{ n }} 分钟
-        </option>
-      </select></template
-    >
+    <p v-if="step !== 'scope'" class="hint">
+      确认用例后需单独点击「开始测试」。
+    </p>
     <template #footer>
       <template v-if="step === 'scope'"
         ><button v-if="!d.blind && !d.selected.length" @click="basic">
@@ -313,7 +307,7 @@ async function submit(now = false) {
       <template v-else
         ><button @click="back">补充条件 / 引导路径</button
         ><template v-if="p?.steps.length"
-          ><button class="primary" @click="submit(true)">确认并立即执行</button
+          ><button class="primary" @click="submit(true)">确认用例</button
           ><button @click="submit()">创建待确认</button></template
         ><small v-else>待补充 · 未执行</small></template
       >

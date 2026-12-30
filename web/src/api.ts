@@ -14,6 +14,7 @@ type Responses = {
   generate: Proposal;
   run: Project | { loginForRetry: Site };
   approve: Project;
+  start: Project;
   cancel: Project;
 };
 const projectId =

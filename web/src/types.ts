@@ -83,9 +83,10 @@ export interface Run extends Notes {
     | "queued"
     | "running"
     | "waiting"
+    | "confirmed"
     | "partial";
   approval?: string;
-  deadline: number;
+
   error?: string;
   parentId?: number;
   caseStart?: number;

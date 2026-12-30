@@ -7,6 +7,7 @@ const names = {
   running: "执行中",
   queued: "排队中",
   waiting: "待确认",
+  confirmed: "已确认",
   failed: "有失败",
   blocked: "已阻塞",
   partial: "部分已测",

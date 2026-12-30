@@ -56,7 +56,7 @@ function confirmSkip(note: string) {
       }}
     </summary>
     <p v-if="task.status === 'review'">
-      先确认执行已有用例。执行结束后可逐项补测或跳过。
+      请先确认已有用例，再点击「开始测试」。执行结束后可逐项补测或跳过。
     </p>
     <p v-else-if="canAct">
       只补测选中的一项，保留原结果。补充说明对团队可见并交给本机
@@ -71,7 +71,7 @@ function confirmSkip(note: string) {
       }}</strong>
       <p v-if="item.note">{{ item.note }}</p>
       <button v-if="item.childId" @click="emit('open', item.childId)">
-        {{ item.active ? "查看并确认补测" : "查看补测详情" }}
+        {{ item.active ? "查看补测进度" : "查看补测详情" }}
       </button>
       <template v-if="canAct && !item.active && !final(item.result)">
         <textarea

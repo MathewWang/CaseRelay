@@ -57,14 +57,14 @@ export const filters = ref({ tab: 0, site: "", q: "", page: 1 });
 export function reset() {
   filters.value = { tab: 0, site: "", q: "", page: 1 };
 }
-export async function createRun(payload: object, now = false) {
+export async function createRun(payload: object, confirm = false) {
   const next = await api("run", payload);
   if ("loginForRetry" in next) return next.loginForRetry;
   update(next);
   reset();
   const id = next.runs[0].id;
   detail(id);
-  if (now) update(await api("approve", { id }));
+  if (confirm) update(await api("approve", { id }));
 }
 export const startOptions = ref<{
   demo?: boolean;
@@ -89,6 +89,7 @@ export const codes = {
   running: 1,
   queued: 1,
   waiting: 2,
+  confirmed: 2,
   failed: 3,
   blocked: 3,
   partial: 4,

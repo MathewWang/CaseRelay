@@ -33,7 +33,8 @@ try {
   assert.equal(await p.locator("textarea").inputValue(), "");
   await click("生成测试用例");
   await p.getByText("刷新页面", { exact: true }).waitFor();
-  await click("确认并立即执行");
+  await click("确认用例");
+  await click("开始测试");
   await p.getByText("重新测试", { exact: true }).waitFor();
   const r = records(dir).runs[0];
   assert.ok(r.blind);

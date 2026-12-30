@@ -33,12 +33,6 @@ export function createQueue({
     }
   }
   function tick() {
-    for (let r of allRuns())
-      if (r.status === "waiting" && Date.now() >= r.deadline) {
-        r.approval = "超时无异议";
-        r.status = "queued";
-        save();
-      }
     pump();
   }
   function start() {

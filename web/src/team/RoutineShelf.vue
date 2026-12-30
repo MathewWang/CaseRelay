@@ -1,15 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import {
-  Play,
-  RefreshCw,
-  Pin,
-  ChevronRight,
-  Plus,
-  Search,
-} from "lucide-vue-next";
+import { Pin, ChevronRight, Plus, Search } from "lucide-vue-next";
 import type { Routine, Task } from "./client";
-import { stamp } from "../workspace";
+import RoutineActions from "./RoutineActions.vue";
 const props = defineProps<{
   items: Routine[];
   tasks: Task[];
@@ -17,7 +10,7 @@ const props = defineProps<{
   busy: boolean;
 }>();
 defineEmits<{
-  trigger: [id: string, refresh: boolean];
+  trigger: [action: string, id: string];
   show: [task: Task];
   manage: [create: boolean];
 }>();
@@ -42,8 +35,7 @@ const results = computed(() => {
   <div class="shelf">
     <div class="row tools">
       <h2>我的固定任务</h2>
-      <span class="total">{{ items.length }}</span
-      ><span class="grow" />
+      <span class="total">{{ items.length }}</span><span class="grow" />
       <input
         v-if="searching"
         type="search"
@@ -81,39 +73,26 @@ const results = computed(() => {
             </button>
           </div>
           <div class="row info">
-            <code>{{ r.project }}</code
-            ><span
+            <code>{{ r.project }}</code><span
               >·
               {{
                 r.sites
                   .map((s) => (s === "web" ? "Web" : "运营后台"))
                   .join(" + ")
               }}
-              · 有用例时默认复用</span
+              ·
+              {{
+                r.confirmedId ? "已确认 · 可直接执行" : "确认用例后手动开始"
+              }}</span
             >
           </div>
         </div>
-        <div class="row actions">
-          <button
-            :disabled="busy"
-            @click="$emit('trigger', r.id, true)"
-            title="重新生成方案，确认后执行"
-          >
-            <RefreshCw :size="16" />刷新用例
-          </button>
-          <button
-            class="start"
-            :disabled="busy"
-            @click="$emit('trigger', r.id, false)"
-            :title="
-              r.generated
-                ? '用例更新于 ' + stamp(r.generated)
-                : '生成或复用已有用例'
-            "
-          >
-            <Play :size="15" fill="currentColor" />手动触发
-          </button>
-        </div>
+        <RoutineActions
+          :routine="r"
+          :tasks="tasks"
+          :busy="busy"
+          @action="(action, id) => $emit('trigger', action, id)"
+        />
       </div>
       <p v-if="query && !results.length">没有匹配的固定任务</p>
       <button class="add" @click="$emit('manage', true)">
@@ -227,21 +206,6 @@ code {
   padding: 4px 8px;
   border-radius: 5px;
 }
-.actions {
-  gap: 13px;
-}
-.actions button {
-  font-weight: 550;
-  padding: 8px 14px;
-}
-.start {
-  background: #f1efff;
-  color: var(--p);
-  border-color: transparent;
-}
-.start:hover {
-  background: #e6e1ff;
-}
 .add {
   background: transparent;
   border: 1.5px dashed #c8cbd7;
@@ -305,11 +269,11 @@ code {
   .info {
     margin-left: 0;
   }
-  .actions {
+  .routine-actions {
     width: 100%;
     gap: 8px;
   }
-  .actions button {
+  .routine-actions :deep(button) {
     flex: 1;
     padding: 7px 8px;
   }

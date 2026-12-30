@@ -130,7 +130,7 @@ try {
     await page.getByText(text, { exact: true }).click();
   await page
     .locator(".drawer")
-    .getByText("手动触发", { exact: true })
+    .getByText("生成用例", { exact: true })
     .waitFor();
   assert.equal(routine.title, "例行首页 Feed 回归");
   assert.equal(routine.device, "test");
@@ -142,16 +142,13 @@ try {
   await shelf.locator("input").fill("unmatched");
   await shelf.getByText("没有匹配的固定任务").waitFor();
   await shelf.locator("input").fill("feed");
-  for (const label of ["手动触发", "刷新用例"]) {
+  for (const label of ["生成用例"]) {
     await shelf.getByText(label, { exact: true }).click();
     await page.locator(".drawer .head button").click();
   }
   assert.deepEqual(
     triggers.map((t) => [t.id, t.refresh]),
-    [
-      ["feed", false],
-      ["feed", true],
-    ],
+    [["feed", false]],
   );
   await page.getByText(blocked.title, { exact: true }).click();
   await page.getByText(/方案未通过步骤校验/).waitFor();

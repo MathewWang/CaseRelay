@@ -242,6 +242,7 @@ export function attachWorker(
       const { tasks } = await send(b, {
         action: "poll",
         multi: true,
+        separateStart: true,
         used: slots.used,
       });
       if (binding !== b || stopped || !tasks?.length) return;
@@ -343,6 +344,8 @@ export function attachWorker(
         summary,
         pending,
         changes,
+        inputs: steps,
+        blind,
         steps: steps.map((s) => s.site + " · " + s.caseName + " · " + s.label),
       };
       if (!steps.length) {
@@ -379,12 +382,17 @@ export function attachWorker(
     }
     if (task.status === "approved") {
       if (!run) {
-        if (!fs.existsSync(file)) {
+        const planId = task.planRef || id;
+        assert(/^\d+-[a-f0-9-]{36}$/.test(planId));
+        const planFile = dir + "/" + planId + ".proposal";
+        if (!fs.existsSync(planFile)) {
           await update("blocked", "设备方案已失效，请重新创建");
           return;
         }
         try {
-          const proposal = JSON.parse(fs.readFileSync(file));
+          const proposal = JSON.parse(fs.readFileSync(planFile));
+          if (task.planInputs) proposal.steps = task.planInputs;
+          proposal.title = task.title;
           // Attach the cloud ID before persisting. Recovery can never create a second run.
           routes["/run"](
             {
@@ -397,7 +405,7 @@ export function attachWorker(
           );
           run = state.runs[0];
           run.teamId = id;
-          run.deadline = Number.MAX_SAFE_INTEGER;
+          run.approval = "本人确认";
           save();
         } catch (e) {
           await update("blocked", e.message.slice(0, 160));
@@ -405,13 +413,17 @@ export function attachWorker(
         }
       }
       await update("running", "等待 Chrome 执行");
-      fs.rmSync(file, { force: true });
+      if (!task.routineId) fs.rmSync(file, { force: true });
     }
     if (!run) {
       await update("blocked", "找不到本机执行记录");
       return;
     }
-    if (run.status === "waiting") await local("/approve", { id: run.id });
+    if (run.status === "waiting") {
+      run.approval = "本人确认";
+      run.status = "queued";
+      save();
+    }
     if (!run.end || run.analyzing) {
       await update(
         "running",

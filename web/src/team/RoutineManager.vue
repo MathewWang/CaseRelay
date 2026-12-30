@@ -1,12 +1,18 @@
 <script setup lang="ts">
+import RoutineActions from "./RoutineActions.vue";
 import { computed, onMounted, ref } from "vue";
 import { team, type Routine, type Device, type Task } from "./client";
 const props = defineProps<{
   targets: (Device & { key: string })[];
   initial: string;
   create: boolean;
+  tasks: Task[];
 }>();
-const emit = defineEmits<{ created: [task: Task]; changed: []; bind: [] }>();
+const emit = defineEmits<{
+  trigger: [action: string, id: string];
+  changed: [];
+  bind: [];
+}>();
 const items = ref<Routine[]>([]),
   busy = ref(false),
   error = ref(""),
@@ -72,9 +78,6 @@ async function remove(r: Routine) {
   emit("changed");
   items.value = items.value.filter((x) => x.id !== r.id);
 }
-async function trigger(id: string, refresh = false) {
-  emit("created", await team<Task>("triggerRoutine", { id, refresh }));
-}
 onMounted(() =>
   act(async () => {
     if (props.create) edit();
@@ -85,9 +88,7 @@ onMounted(() =>
 <template>
   <div class="body routines" :inert="busy">
     <p class="hint">
-      模板仅自己可见。触发默认复用上次用例。首次触发、修改目标或更换执行范围后重新生成。刷新用例会请
-      Agent 重新规划，保留历史任务。只生成 P0 / P1 核心用例，最多 2
-      条，确认后执行。
+      模板仅自己可见。先生成并确认用例，再点击「开始测试」。新方案确认前仍可使用原版。修改目标、设备或站点后需重新确认。
     </p>
     <p v-if="error" role="alert">{{ error }}</p>
     <template v-if="!targets.length"
@@ -165,10 +166,12 @@ onMounted(() =>
         >
         <p>{{ r.goal }}</p>
         <div class="row">
-          <button class="primary" @click="act(() => trigger(r.id))">
-            手动触发</button
-          ><button @click="act(() => trigger(r.id, true))">刷新用例</button
-          ><button @click="edit(r)">编辑</button
+          <RoutineActions
+            :routine="r"
+            :tasks="tasks"
+            :busy="busy"
+            @action="(action, id) => $emit('trigger', action, id)"
+          /><button @click="edit(r)">编辑</button
           ><button @click="act(() => remove(r))">删除</button>
         </div>
       </article>

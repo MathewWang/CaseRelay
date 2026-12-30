@@ -16,7 +16,7 @@ export interface Draft {
   mode: "pr" | "tag";
   data: Partial<Record<"pr" | "tag", string[]>>;
   selected: string[];
-  minutes: number;
+
   effectiveGoal: string;
 }
 export function defaults(demo: boolean) {
@@ -49,7 +49,7 @@ export function initial(): { draft: Draft; proposal?: Proposal } {
       sites: pr ? ["admin"] : available,
       mode: "pr",
       data: {},
-      minutes: 15,
+
       effectiveGoal: "",
     },
   };

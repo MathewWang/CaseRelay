@@ -73,6 +73,7 @@ try {
     })
   ).runs[0];
   await post("approve", { id: run.id });
+  await post("start", { id: run.id });
   for (let n = 0; n < 60; n++) {
     run = (await post("state")).runs[0];
     if (run.end) break;
@@ -98,7 +99,8 @@ try {
   await p.goto(origin);
   await p.getByText("重试自检", { exact: true }).click();
   await p.getByText("重测", { exact: true }).last().click();
-  await p.getByText("本人确认并执行", { exact: true }).click();
+  await p.getByText("确认用例", { exact: true }).click();
+  await p.getByText("开始测试", { exact: true }).click();
   await p.getByText("重新测试", { exact: true }).waitFor();
   const [retry, old] = (await post("state")).runs;
   assert.equal(retry.status, "passed");

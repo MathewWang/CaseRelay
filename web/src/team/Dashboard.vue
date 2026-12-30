@@ -20,6 +20,7 @@ const props = defineProps<{
   busy: boolean;
   batch: string;
   reviewCount: number;
+  startCount: number;
   online: number;
   ongoing: string[];
 }>();
@@ -28,10 +29,10 @@ defineEmits<{
   bind: [];
   create: [];
   manage: [create: boolean];
-  trigger: [id: string, refresh: boolean];
+  trigger: [action: string, id: string];
   show: [task: Task];
   batch: [id: string];
-  review: [];
+  review: [start: boolean];
 }>();
 const query = ref("");
 const filters = [
@@ -62,6 +63,7 @@ const filters = [
       (t.remaining || t.status === "blocked"),
   },
   { short: "已阻塞", test: (t: Task) => t.status === "blocked" },
+  { short: "已确认", test: (t: Task) => t.status === "confirmed" },
 ];
 const selected = ref(0);
 const counts = computed(() =>
@@ -69,6 +71,7 @@ const counts = computed(() =>
 );
 const tabs = computed(() => {
   const visible = [0, 2, 5];
+  if (counts.value[6]) visible.splice(2, 0, 6);
   if (counts.value[4]) visible.push(4);
   if (!visible.includes(selected.value)) visible.push(selected.value);
   return visible;
@@ -152,8 +155,19 @@ function title(t: Task) {
             >{{ board.tasks[0]?.day }} · 回归批次 · {{ board.tasks.length }} 个
             PR</b
           >
-          <button v-if="reviewCount" class="primary" @click="$emit('review')">
-            批量审阅（{{ reviewCount }}）
+          <button
+            v-if="reviewCount"
+            class="primary"
+            @click="$emit('review', false)"
+          >
+            批量确认（{{ reviewCount }}）
+          </button>
+          <button
+            v-if="startCount"
+            class="primary"
+            @click="$emit('review', true)"
+          >
+            批量开始（{{ startCount }}）
           </button>
           <button @click="$emit('batch', '')">返回全部任务</button>
         </template>

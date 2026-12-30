@@ -35,9 +35,10 @@ export async function cloudSmoke(p, b, dir) {
       else await p.getByPlaceholder("PR 编号").fill("42");
       await click("生成测试用例");
       await p
-        .getByText("本人确认并执行", { exact: true })
+        .getByText("确认用例", { exact: true })
         .waitFor({ timeout: 165000 });
-      await click("本人确认并执行");
+      await click("确认用例");
+      await click("开始测试");
       await p
         .getByText("查看截图 1", { exact: true })
         .waitFor({ timeout: 80000 });
@@ -61,7 +62,7 @@ export async function cloudSmoke(p, b, dir) {
     await second.waitForFunction(
       () => document.querySelector(".body img")?.naturalWidth > 0,
     );
-    assert.equal(await second.getByText("本人确认并执行").count(), 0);
+    assert.equal(await second.getByText("确认用例").count(), 0);
     console.log("Second user read report and screenshot without pairing");
   } catch (e) {
     console.error(

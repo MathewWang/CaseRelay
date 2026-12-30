@@ -150,19 +150,28 @@ export const runRoutes = {
       plan,
       results: [],
       status: "waiting",
-      deadline:
-        now + 60000 * ([1, 5, 15, 30].includes(d.minutes) ? d.minutes : 15),
     });
   },
   "/cancel"({ state }, d) {
     state.runs = state.runs.filter(
-      (r) => r.id !== d.id || r.status !== "waiting",
+      (r) =>
+        r.id !== d.id ||
+        r.teamId ||
+        !["waiting", "confirmed"].includes(r.status),
     );
   },
   "/approve"({ state }, d) {
     const r = state.runs.find((x) => x.id === d.id);
-    assert(r?.status === "waiting", "任务已开始");
+    assert(r?.status === "waiting" && !r.teamId, "请先核对待确认用例");
     r.approval = "本人确认";
+    r.status = "confirmed";
+  },
+  "/start"({ state }, d) {
+    const r = state.runs.find((x) => x.id === d.id);
+    assert(
+      r?.status === "confirmed" && !r.teamId,
+      "请先确认用例，团队任务请在工作区启动",
+    );
     r.status = "queued";
   },
 };

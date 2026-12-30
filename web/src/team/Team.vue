@@ -20,6 +20,7 @@ import {
   wake,
   attached,
   type Board,
+  type CaseStep,
   type Device,
   type Task,
 } from "./client";
@@ -27,6 +28,7 @@ import { usePullDays, type Pull } from "./pr-days";
 import Dashboard from "./Dashboard.vue";
 import FollowUp from "./FollowUp.vue";
 import RoutineManager from "./RoutineManager.vue";
+import PlanEditor from "./PlanEditor.vue";
 import BatchReview from "./BatchReview.vue";
 import ProjectSetup from "./ProjectSetup.vue";
 import { runner, redeem } from "../connection";
@@ -62,6 +64,16 @@ const {
   reset,
   windowForQuery,
 } = usePullDays();
+const edited = ref<CaseStep[]>();
+const startingBatch = ref(false);
+const startable = computed(() =>
+  board.value.tasks.filter(
+    (t) =>
+      t.owner === board.value.user &&
+      t.status === "confirmed" &&
+      t.batch === batch.value,
+  ),
+);
 const reviewable = computed(() =>
   board.value.tasks.filter(
     (t) =>
@@ -147,6 +159,8 @@ const labels: Record<string, string> = {
   queued: "等待设备",
   planning: "生成中",
   review: "待确认",
+  confirmed: "已确认",
+  archived: "已存档",
   approved: "等待执行",
   running: "执行中",
   passed: "已通过",
@@ -350,8 +364,16 @@ function openTask() {
   blind.value = !device.value?.repo;
   drawer.value = "task";
 }
-async function triggerRoutine(id: string, refresh: boolean) {
-  await routineCreated(await team<Task>("triggerRoutine", { id, refresh }));
+async function triggerRoutine(action: string, id: string) {
+  if (action === "detail") return openRelated(id);
+  const t =
+    action === "startRoutine"
+      ? await team<Task>("startRoutine", { id })
+      : await team<Task>("triggerRoutine", {
+          id,
+          refresh: action === "refresh",
+        });
+  await routineCreated(t);
 }
 async function replay(id: string) {
   await routineCreated(await team<Task>("replay", { id }));
@@ -379,6 +401,7 @@ async function revise(t: Task) {
   goal.value = t.goal;
 }
 function progressText(t: Task) {
+  if (t.status === "review") return "请核对下方用例，确认后仍需手动开始测试。";
   if (t.parentId && ["partial", "blocked", "cancelled"].includes(t.status))
     return (t.progress || "补测未完成") + "。请返回原任务补充条件或跳过。";
   if (t.status === "partial")
@@ -464,6 +487,7 @@ async function resolvePending(action: string, index: number, note: string) {
   if (action === "supplement") await wake();
 }
 async function show(t: Task) {
+  edited.value = undefined;
   current.value = t;
   Object.values(images.value).forEach((url) => URL.revokeObjectURL(url));
   images.value = {};
@@ -471,8 +495,15 @@ async function show(t: Task) {
   await refresh();
 }
 async function decide(action: string) {
-  await team(action, { id: current.value?.id });
-  await wake();
+  const t = await team<Task>(action, {
+    id: current.value?.id,
+    inputs: action === "confirm" ? edited.value : undefined,
+  });
+  if (action === "confirm") {
+    edited.value = undefined;
+    current.value = t;
+  }
+  if (action === "start") await wake();
   await refresh();
 }
 async function image(index: number) {
@@ -570,14 +601,20 @@ async function readPR() {
         :busy="busy"
         :batch="batch"
         :review-count="reviewable.length"
+        :start-count="startable.length"
         :online="mine.filter(live).length"
         :ongoing="ongoing"
         @refresh="run(refresh)"
         @bind="drawer = 'bind'"
         @create="openTask"
-        @review="drawer = 'batch'"
+        @review="
+          (start) => {
+            startingBatch = start;
+            drawer = 'batch';
+          }
+        "
         @manage="manageRoutines"
-        @trigger="(id, refresh) => run(() => triggerRoutine(id, refresh))"
+        @trigger="(action, id) => run(() => triggerRoutine(action, id))"
         @show="(t) => run(() => show(t))"
         @batch="(id) => run(() => filterBatch(id))"
       />
@@ -591,7 +628,9 @@ async function readPR() {
                   : drawer === "task"
                     ? "新建团队任务"
                     : drawer === "batch"
-                      ? "批量审阅"
+                      ? startingBatch
+                        ? "批量开始"
+                        : "批量确认"
                       : drawer === "routines"
                         ? "固定任务"
                         : "任务详情"
@@ -605,12 +644,14 @@ async function readPR() {
             :initial="selected"
             :create="newRoutine"
             @changed="run(refresh)"
-            @created="(t) => run(() => routineCreated(t))"
+            :tasks="board.tasks"
+            @trigger="(action, id) => run(() => triggerRoutine(action, id))"
             @bind="drawer = 'bind'"
           />
           <BatchReview
             v-else-if="drawer === 'batch'"
-            :tasks="reviewable"
+            :start="startingBatch"
+            :tasks="startingBatch ? startable : reviewable"
             @close="drawer = ''"
             @done="
               drawer = '';
@@ -949,7 +990,7 @@ npm start</pre>
                       chosen.length ? "批量每个 PR 最多 1 条" : "最多 2 条"
                     }}。</span
                   >候选文字、选中的 PR 补丁及已配置的源码会交给个人
-                  Agent。执行前需本人确认，确认后失败最多尝试 3
+                  Agent。确认用例后需手动开始测试，失败最多尝试 3
                   次。请使用可重复操作的测试数据。</small
                 >
               </template>
@@ -964,7 +1005,7 @@ npm start</pre>
                 </div>
                 <p v-if="current.sourceId">复用原用例 · 保留原测试范围</p>
                 <p v-else-if="current.refresh">
-                  手动刷新用例 · 生成可执行方案后更新固定任务
+                  手动刷新用例 · 确认新版后更新固定任务
                 </p>
                 <p>{{ current.goal }}</p>
                 <p>{{ current.report?.summary }}</p>
@@ -982,8 +1023,34 @@ npm start</pre>
                       run(() => resolvePending(action, index, note))
                   "
                 />
-                <h3 v-if="current.status === 'review'">
-                  可执行步骤（{{ current.report?.steps?.length }}）
+                <p v-if="current.status === 'review'" class="hint">
+                  第 1 步 · 确认用例。{{
+                    current.routineId && !current.sourceId
+                      ? "确认后将作为固定任务的执行版本。"
+                      : ""
+                  }}
+                </p>
+                <p v-else-if="current.status === 'confirmed'" class="hint">
+                  第 2 步 · 可随时返回任务详情，点击「开始测试」。
+                </p>
+                <details
+                  v-if="
+                    (current.planInputs || current.legacySteps) &&
+                    current.status !== 'approved'
+                  "
+                >
+                  <summary>查看已确认用例</summary>
+                  <p v-for="(s, i) in current.legacySteps" :key="i">
+                    {{ i + 1 }}. {{ s }}
+                  </p>
+                  <p v-for="(s, i) in current.planInputs" :key="i">
+                    {{ i + 1 }}. {{ s.site }} · {{ s.caseName }} · {{ s.label }}
+                  </p>
+                </details>
+                <h3 v-if="['review', 'confirmed'].includes(current.status)">
+                  可执行步骤（{{
+                    edited?.length ?? current.report?.steps?.length
+                  }}）
                 </h3>
                 <div
                   class="item"
@@ -996,9 +1063,31 @@ npm start</pre>
                   · {{ c.attempts }} 次
                   {{ c.reason }}
                 </div>
-                <p v-for="(s, i) in current.report?.steps" :key="i">
-                  {{ i + 1 }}. {{ s }}
-                </p>
+                <button
+                  v-if="
+                    current.status === 'review' &&
+                    current.owner === board.user &&
+                    current.report?.inputs
+                  "
+                  @click="
+                    edited = edited
+                      ? undefined
+                      : current.report.inputs.map((s) => ({ ...s }))
+                  "
+                >
+                  {{ edited ? "撤销编辑" : "编辑用例" }}
+                </button>
+                <PlanEditor
+                  v-if="edited && current.status === 'review'"
+                  v-model="edited"
+                  :sites="current.sites"
+                  :blind="current.report?.blind"
+                />
+                <template v-else
+                  ><p v-for="(s, i) in current.report?.steps" :key="i">
+                    {{ i + 1 }}. {{ s }}
+                  </p></template
+                >
                 <p v-if="current.report?.analysis">
                   {{ current.report.analysis }}
                 </p>
@@ -1081,7 +1170,11 @@ npm start</pre>
                     }}</button
                   ><button
                     v-if="
-                      ['queued', 'planning', 'review'].includes(current.status)
+                      ['queued', 'planning', 'review'].includes(
+                        current.status,
+                      ) ||
+                      (current.status === 'confirmed' &&
+                        (!current.routineId || current.sourceId))
                     "
                     @click="run(() => decide('cancel'))"
                   >
@@ -1089,9 +1182,15 @@ npm start</pre>
                   ><button
                     v-if="current.status === 'review'"
                     class="primary"
-                    @click="run(() => decide('approve'))"
+                    @click="run(() => decide('confirm'))"
                   >
-                    本人确认并执行
+                    确认用例</button
+                  ><button
+                    v-if="current.status === 'confirmed'"
+                    class="primary"
+                    @click="run(() => decide('start'))"
+                  >
+                    开始测试
                   </button></template
                 ></template
               >

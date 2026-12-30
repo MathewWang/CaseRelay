@@ -27,7 +27,18 @@ export type Device = Link & {
   sites: string[];
   seen: number;
 };
+export type CaseStep = {
+  site: string;
+  caseName: string;
+  action: string;
+  target: string;
+  value: string;
+  label?: string;
+};
 export type Routine = {
+  revision?: string;
+  confirmedId?: string;
+  draftId?: string;
   id: string;
   generated?: number;
   sourceId?: string;
@@ -39,6 +50,9 @@ export type Routine = {
   sites: string[];
 };
 export type Task = {
+  revision?: string;
+  legacySteps?: string[];
+  planInputs?: CaseStep[];
   id: string;
   owner: string;
   name: string;
@@ -68,6 +82,8 @@ export type Task = {
     analysis?: string;
     error?: string;
     steps?: string[];
+    inputs?: CaseStep[];
+    blind?: boolean;
     cases?: {
       name: string;
       attempts: number;

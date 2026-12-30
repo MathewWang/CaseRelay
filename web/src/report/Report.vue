@@ -35,7 +35,7 @@ async function login() {
   await api("login", { site: missing.value });
   note("登录后回到这里点击「使用会话并继续」");
 }
-async function action(route: "approve" | "cancel") {
+async function action(route: "approve" | "start" | "cancel") {
   busy.value = true;
   try {
     update(await api(route, { id: props.run.id }));
@@ -94,8 +94,10 @@ function count(status: string) {
       <p>{{ run.analysis || "分析中…" }}</p></template
     >
     <div v-if="run.status === 'waiting'" class="hint">
-      等待本人确认。若未操作，将于
-      {{ new Date(run.deadline).toLocaleTimeString() }} 默认无异议并在本机运行。
+      请核对用例。确认只保存方案，不会自动执行。
+    </div>
+    <div v-else-if="run.status === 'confirmed'" class="hint">
+      用例已确认，点击「开始测试」后才会进入执行队列。
     </div>
     <div v-else class="hint">
       {{ run.approval }} · {{ run.cases.length }} 个用例　{{
@@ -133,7 +135,12 @@ function count(status: string) {
       ><template v-if="run.status === 'waiting'"
         ><button @click="action('cancel')">取消任务</button
         ><button class="primary" @click="action('approve')">
-          本人确认并执行
+          确认用例
+        </button></template
+      ><template v-else-if="run.status === 'confirmed'"
+        ><button @click="action('cancel')">取消任务</button
+        ><button class="primary" @click="action('start')">
+          开始测试
         </button></template
       ><template v-else-if="run.end"
         ><button @click="copyReport(run)">复制飞书摘要</button
