@@ -1,20 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
-import { team, type Device, type Task } from "./client";
-type Routine = {
-  id: string;
-  title: string;
-  goal: string;
-  device: string;
-  projectId?: string;
-  project: string;
-  sites: string[];
-};
+import { team, type Routine, type Device, type Task } from "./client";
 const props = defineProps<{
   targets: (Device & { key: string })[];
   initial: string;
 }>();
-const emit = defineEmits<{ created: [task: Task]; bind: [] }>();
+const emit = defineEmits<{ created: [task: Task]; changed: []; bind: [] }>();
 const items = ref<Routine[]>([]),
   busy = ref(false),
   error = ref(""),
@@ -70,16 +61,18 @@ async function save() {
     goal: goal.value,
   });
   items.value = [saved, ...items.value.filter((r) => r.id !== saved.id)];
+  emit("changed");
   editing.value = false;
 }
 async function remove(r: Routine) {
   if (!confirm("删除「" + r.title + "」？已生成的团队任务和报告会保留。"))
     return;
   await team("deleteRoutine", { id: r.id });
+  emit("changed");
   items.value = items.value.filter((x) => x.id !== r.id);
 }
-async function trigger(id: string) {
-  emit("created", await team<Task>("triggerRoutine", { id }));
+async function trigger(id: string, refresh = false) {
+  emit("created", await team<Task>("triggerRoutine", { id, refresh }));
 }
 onMounted(() =>
   act(async () => {
@@ -90,8 +83,9 @@ onMounted(() =>
 <template>
   <div class="body routines" :inert="busy">
     <p class="hint">
-      模板仅自己可见。每次手动触发会生成新的团队任务，无需 PR。只生成 P0 / P1
-      核心用例，最多 2 条，确认后执行。
+      模板仅自己可见。触发默认复用上次用例。首次触发、修改目标或更换执行范围后重新生成。刷新用例会请
+      Agent 重新规划，保留历史任务。只生成 P0 / P1 核心用例，最多 2
+      条，确认后执行。
     </p>
     <p v-if="error" role="alert">{{ error }}</p>
     <template v-if="!targets.length"
@@ -171,6 +165,7 @@ onMounted(() =>
         <div class="row">
           <button class="primary" @click="act(() => trigger(r.id))">
             手动触发</button
+          ><button @click="act(() => trigger(r.id, true))">刷新用例</button
           ><button @click="edit(r)">编辑</button
           ><button @click="act(() => remove(r))">删除</button>
         </div>
@@ -192,6 +187,9 @@ form {
 }
 .routines > * {
   flex-shrink: 0;
+}
+.row {
+  flex-wrap: wrap;
 }
 article {
   border: 1px solid #dfe4f3;

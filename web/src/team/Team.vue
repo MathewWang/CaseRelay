@@ -31,6 +31,7 @@ import {
   type Task,
 } from "./client";
 import { usePullDays, type Pull } from "./pr-days";
+import RoutineShelf from "./RoutineShelf.vue";
 import RoutineManager from "./RoutineManager.vue";
 import BatchReview from "./BatchReview.vue";
 import ProjectSetup from "./ProjectSetup.vue";
@@ -156,7 +157,7 @@ const labels: Record<string, string> = {
   running: "执行中",
   passed: "已通过",
   failed: "有失败",
-  partial: "部分已测",
+  partial: "部分已测 · 待补充",
   cancelled: "已取消",
   blocked: "已阻塞",
 };
@@ -356,6 +357,12 @@ function openTask() {
   blind.value = !device.value?.repo;
   drawer.value = "task";
 }
+async function triggerRoutine(id: string, refresh: boolean) {
+  await routineCreated(await team<Task>("triggerRoutine", { id, refresh }));
+}
+async function replay(id: string) {
+  await routineCreated(await team<Task>("replay", { id }));
+}
 async function routineCreated(t: Task) {
   batch.value = "";
   await show(t);
@@ -379,6 +386,8 @@ async function revise(t: Task) {
   goal.value = t.goal;
 }
 function progressText(t: Task) {
+  if (t.status === "partial")
+    return `已执行的 ${t.report?.cases?.filter((c) => c.status === "passed").length} 条用例均通过。另有 ${t.report?.pending?.length} 项缺少条件，未执行。重跑原用例只检查已执行的部分，如需扩大覆盖，请补充条件并重新生成。`;
   const validation = t.report?.pending?.find((p) => p.name === "检查执行步骤");
   if (t.status === "blocked" && validation)
     return (
@@ -577,6 +586,16 @@ async function readPR() {
           </div>
           <button @click="drawer = 'bind'">执行设备</button>
         </div>
+        <RoutineShelf
+          v-if="!batch && board.routines?.length"
+          :items="board.routines"
+          :tasks="board.tasks"
+          :labels="labels"
+          :busy="busy"
+          @trigger="(id, refresh) => run(() => triggerRoutine(id, refresh))"
+          @show="(t) => run(() => show(t))"
+          @manage="drawer = 'routines'"
+        />
         <div class="stats">
           <div
             v-for="(title, n) in ['全部任务', '处理中', '待确认', '失败或阻塞']"
@@ -679,6 +698,7 @@ async function readPR() {
             v-if="drawer === 'routines'"
             :targets="targets"
             :initial="selected"
+            @changed="run(refresh)"
             @created="(t) => run(() => routineCreated(t))"
             @bind="drawer = 'bind'"
           />
@@ -1036,6 +1056,10 @@ npm start</pre>
                 <div class="hint">
                   {{ progressText(current) }}
                 </div>
+                <p v-if="current.sourceId">复用原用例 · 保留原测试范围</p>
+                <p v-else-if="current.refresh">
+                  手动刷新用例 · 生成可执行方案后更新固定任务
+                </p>
                 <p>{{ current.goal }}</p>
                 <p>{{ current.report?.summary }}</p>
                 <p v-for="c in current.report?.changes" :key="c.number">
@@ -1045,7 +1069,7 @@ npm start</pre>
                 <details
                   v-if="current.report?.pending?.length"
                   :key="current.id"
-                  :open="current.status === 'blocked'"
+                  :open="['blocked', 'partial'].includes(current.status)"
                 >
                   <summary>
                     待补充 {{ current.report.pending.length }} 项 · 本次不执行
@@ -1101,11 +1125,46 @@ npm start</pre>
                 }}
               </button>
               <template v-if="drawer === 'detail' && current"
-                ><button @click="run(refresh)">刷新结果</button>
+                ><button
+                  v-if="
+                    ![
+                      'partial',
+                      'passed',
+                      'failed',
+                      'cancelled',
+                      'blocked',
+                    ].includes(current.status)
+                  "
+                  @click="run(refresh)"
+                >
+                  刷新结果
+                </button>
                 <template v-if="current.owner === board.user"
                   ><button
-                    v-if="current.status === 'blocked'"
+                    v-if="
+                      [
+                        'partial',
+                        'passed',
+                        'failed',
+                        'blocked',
+                        'cancelled',
+                      ].includes(current.status) &&
+                      current.report?.steps?.length
+                    "
                     class="primary"
+                    @click="run(() => replay(current!.id))"
+                  >
+                    重跑原用例</button
+                  ><button
+                    v-if="
+                      [
+                        'partial',
+                        'passed',
+                        'failed',
+                        'blocked',
+                        'cancelled',
+                      ].includes(current.status)
+                    "
                     @click="run(() => revise(current!))"
                   >
                     {{

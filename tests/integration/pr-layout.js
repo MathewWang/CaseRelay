@@ -38,12 +38,17 @@ try {
     sessionStorage.setItem("caserelay-id", "test");
   });
   let submission, routine;
+  const triggers = [];
   let authorizations = 0,
     expired = false;
   await page.route("**/*", async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/team") {
       const body = route.request().postDataJSON();
+      if (body.action === "triggerRoutine") {
+        triggers.push(body);
+        return route.fulfill({ json: blocked });
+      }
       if (body.action === "routines")
         return route.fulfill({ json: { routines: [] } });
       if (body.action === "saveRoutine") {
@@ -75,7 +80,14 @@ try {
       "/team":
         path === "/team" && route.request().postDataJSON().action === "detail"
           ? blocked
-          : { user: "member", devices: [device], tasks: [blocked] },
+          : {
+              user: "member",
+              devices: [device],
+              tasks: [blocked],
+              routines: routine
+                ? [{ ...routine, id: "feed", project: "Sample" }]
+                : [],
+            },
       "/team/project": { id: "default", name: "Sample" },
       "/team/wake": { device: "test" },
       "/github": refs.map((r, i) => ({
@@ -103,12 +115,30 @@ try {
     "保存固定任务",
   ])
     await page.getByText(text, { exact: true }).click();
-  await page.getByText("手动触发", { exact: true }).waitFor();
+  await page
+    .locator(".drawer")
+    .getByText("手动触发", { exact: true })
+    .waitFor();
   assert.equal(routine.title, "例行首页 Feed 回归");
   assert.equal(routine.device, "test");
   assert.deepEqual(routine.sites, ["web"]);
   await page.locator(".drawer .head button").click();
 
+  const shelf = page.locator(".shelf");
+  await shelf.locator("input").fill("unmatched");
+  await shelf.getByText("没有匹配的固定任务").waitFor();
+  await shelf.locator("input").fill("feed");
+  for (const label of ["手动触发", "刷新用例"]) {
+    await shelf.getByText(label, { exact: true }).click();
+    await page.locator(".drawer .head button").click();
+  }
+  assert.deepEqual(
+    triggers.map((t) => [t.id, t.refresh]),
+    [
+      ["feed", false],
+      ["feed", true],
+    ],
+  );
   await page.getByText(blocked.title, { exact: true }).click();
   await page.getByText(/方案未通过步骤校验/).waitFor();
   await page.getByText("调整并重新生成", { exact: true }).click();

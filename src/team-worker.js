@@ -1,3 +1,4 @@
+import { replayPlan } from "./domain/replay.js";
 import fs from "node:fs";
 import { assert } from "./domain/validation.js";
 import { caseReport } from "./domain/cases.js";
@@ -290,7 +291,10 @@ export function attachWorker(
     let run = state.runs.find((r) => r.teamId === id);
     if (task.status === "queued" || task.status === "planning") {
       if (task.status === "queued")
-        await update("planning", "正在读取页面并生成方案");
+        await update(
+          "planning",
+          task.sourceId ? "正在读取原用例" : "正在读取页面并生成方案",
+        );
       const blind = !task.pr && !task.routineId;
       const goal =
         task.goal ||
@@ -300,14 +304,28 @@ export function attachWorker(
       const scope = task.routineTitle || (blind ? "盲测回归" : "#" + task.pr);
       let proposal;
       try {
-        proposal = await local("/generate", {
-          goal,
-          sites: task.sites,
-          scope,
-          blind,
-          prs: task.pr ? [task.pr] : [],
-          caseLimit: task.batch ? 1 : 2,
-        });
+        if (task.sourceId) {
+          assert(/^\d+-[a-f0-9-]{36}$/.test(task.sourceId));
+          const prior = dir + "/" + task.sourceId + ".proposal";
+          const source =
+            state.runs.find((r) => r.teamId === task.sourceId) ??
+            (fs.existsSync(prior) ? JSON.parse(fs.readFileSync(prior)) : null);
+          proposal = replayPlan(
+            source,
+            task,
+            state.env,
+            forProject(state).revisions(),
+            blind,
+          );
+        } else
+          proposal = await local("/generate", {
+            goal,
+            sites: task.sites,
+            scope,
+            blind,
+            prs: task.pr ? [task.pr] : [],
+            caseLimit: task.batch ? 1 : 2,
+          });
       } catch (e) {
         await update("blocked", e.message.slice(0, 160));
         return;
@@ -438,6 +456,12 @@ export function attachWorker(
         }
       }
     }
-    await update(run.status, run.error || "执行结束", report);
+    await update(
+      run.status,
+      run.status === "partial"
+        ? `已通过 ${groups.filter((g) => g.status === "passed").length} 条 · 待补充 ${run.pending.length} 项`
+        : run.error || "执行结束",
+      report,
+    );
   }
 }

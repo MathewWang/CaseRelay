@@ -31,7 +31,7 @@ async function get(pk, sk) {
     ).Item,
   );
 }
-async function put(pk, sk, value, previous) {
+function record(pk, sk, value, previous) {
   const data = JSON.stringify(value);
   check(Buffer.byteLength(data) < 350000, "任务内容过大");
   const item = { TableName, Item: { ...key(pk, sk), data: { S: data } } };
@@ -42,6 +42,10 @@ async function put(pk, sk, value, previous) {
       ":prev": { S: JSON.stringify(previous) },
     };
   }
+  return item;
+}
+async function put(pk, sk, value, previous) {
+  const item = record(pk, sk, value, previous);
   if (pk === "tasks") {
     const Key = key("queue/" + value.device, sk);
     const queue = statuses[value.status]
@@ -61,9 +65,23 @@ async function put(pk, sk, value, previous) {
           },
         }
       : { Delete: { TableName, Key } };
-    await db.send(
-      new TransactWriteItemsCommand({ TransactItems: [{ Put: item }, queue] }),
-    );
+    const TransactItems = [{ Put: item }, queue];
+    // Publish the reference only with a complete, reviewable plan for this revision.
+    if (value.status === "review" && value.routineId && !value.sourceId) {
+      const partition = "routines/" + value.owner;
+      const r = await get(partition, value.routineId);
+      if (r && r.revision === value.revision) {
+        TransactItems.push({
+          Put: record(
+            partition,
+            r.id,
+            { ...r, sourceId: sk, generated: Date.now() },
+            r,
+          ),
+        });
+      }
+    }
+    await db.send(new TransactWriteItemsCommand({ TransactItems }));
   } else await db.send(new PutItemCommand(item));
 }
 async function list(pk, limit = 100, oldest = false, prefix = "") {
@@ -115,9 +133,17 @@ async function team(user, name, b) {
       return {
         user,
         name,
+        routines: await list(routines, 10000),
         devices: (await list("devices")).map(publicDevice),
         tasks: (await list("tasks", b.batch ? 10000 : 100, false, b.batch)).map(
-          ({ report, ...task }) => task,
+          ({ report, ...task }) => ({
+            ...task,
+            ...(task.status === "partial"
+              ? {
+                  progress: `已通过 ${report?.cases?.filter((c) => c.status === "passed").length || 0} 条 · 待补充 ${report?.pending?.length || 0} 项`,
+                }
+              : {}),
+          }),
         ),
       };
     case "register": {
@@ -154,6 +180,58 @@ async function team(user, name, b) {
       );
       return {};
     }
+    case "replay": {
+      const old = await get("tasks", b.id);
+      check(
+        old &&
+          old.owner === user &&
+          ["passed", "partial", "failed", "blocked", "cancelled"].includes(
+            old.status,
+          ) &&
+          old.report?.steps?.length,
+        "原任务没有可重跑的步骤",
+      );
+      const d = await get("devices", old.device);
+      const target = (d?.projects || [d]).find(
+        (p) => p && p.projectId === old.projectId,
+      );
+      check(
+        d?.owner === user &&
+          target &&
+          old.sites.every((s) => target.sites.includes(s)),
+        "原执行项目或站点已变更，请调整并重新生成",
+      );
+      const {
+        device,
+        project,
+        projectId,
+        sites,
+        pr,
+        goal,
+        title,
+        routineId,
+        routineTitle,
+      } = old;
+      const task = {
+        id: Date.now() + "-" + randomUUID(),
+        created: Date.now(),
+        owner: user,
+        name,
+        device,
+        project,
+        projectId,
+        sites,
+        pr,
+        goal,
+        title,
+        routineId,
+        routineTitle,
+        sourceId: old.id,
+        status: "queued",
+      };
+      await put("tasks", task.id, task);
+      return task;
+    }
     case "triggerRoutine":
     case "saveRoutine":
     case "createDay":
@@ -163,6 +241,7 @@ async function team(user, name, b) {
       const routine =
         trigger || (save && b.id) ? await get(routines, b.id) : undefined;
       if (trigger || (save && b.id)) check(routine, "固定任务不存在，请刷新");
+      const refresh = trigger && b.refresh === true;
       if (trigger) b = { ...routine, action: "triggerRoutine" };
       const d = await get("devices", b.device);
       check(d && d.owner === user);
@@ -190,7 +269,14 @@ async function team(user, name, b) {
           "请填写名称（最多 60 字）和目标（最多 180 字）",
         );
         const id = routine?.id || Date.now() + "-" + randomUUID();
+        const same =
+          routine &&
+          routine.device === d.id &&
+          routine.projectId === target.projectId &&
+          routine.goal === goal &&
+          JSON.stringify(sites) === JSON.stringify(routine.sites);
         const item = {
+          ...(same ? routine : { revision: randomUUID() }),
           id,
           title,
           goal,
@@ -201,6 +287,28 @@ async function team(user, name, b) {
         };
         await put(routines, id, item, routine);
         return item;
+      }
+      let sourceId = trigger && !refresh ? routine.sourceId : undefined;
+      // Before revisions existed, plans were only linked from the task history.
+      if (trigger && !refresh && !sourceId && !routine.revision) {
+        sourceId = (await list("tasks")).find(
+          (t) =>
+            t.owner === user &&
+            t.routineId === routine.id &&
+            t.device === d.id &&
+            t.projectId === target.projectId &&
+            t.goal === routine.goal &&
+            JSON.stringify(t.sites) === JSON.stringify(sites) &&
+            t.report?.steps?.length &&
+            !["blocked", "cancelled"].includes(t.status),
+        )?.id;
+        if (sourceId)
+          await put(
+            routines,
+            routine.id,
+            { ...routine, sourceId, generated: Number(sourceId.split("-")[0]) },
+            routine,
+          );
       }
       const makeTask = (pr, id, created) => ({
         id,
@@ -214,7 +322,13 @@ async function team(user, name, b) {
         pr,
         goal: short(b.goal),
         ...(trigger
-          ? { routineId: routine.id, routineTitle: routine.title }
+          ? {
+              routineId: routine.id,
+              routineTitle: routine.title,
+              revision: routine.revision,
+              refresh,
+              sourceId,
+            }
           : {}),
         title:
           target.project +

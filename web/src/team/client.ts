@@ -27,6 +27,17 @@ export type Device = Link & {
   sites: string[];
   seen: number;
 };
+export type Routine = {
+  id: string;
+  generated?: number;
+  sourceId?: string;
+  title: string;
+  goal: string;
+  device: string;
+  projectId?: string;
+  project: string;
+  sites: string[];
+};
 export type Task = {
   id: string;
   owner: string;
@@ -38,6 +49,8 @@ export type Task = {
   created: number;
   goal: string;
   routineId?: string;
+  sourceId?: string;
+  refresh?: boolean;
   pr: number;
   batch?: string;
   by?: "merged" | "created";
@@ -64,6 +77,7 @@ export type Task = {
   };
 };
 export type Board = {
+  routines?: Routine[];
   name: string;
   user: string;
   devices: Device[];
