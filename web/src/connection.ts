@@ -26,19 +26,23 @@ export async function request(path: string, body?: object) {
   }
   if (result.status === 401 && cloud) {
     sessionStorage.removeItem(storageKey);
-    connectionError.value = "请从本机的「执行设备」重新打开云端工作区。";
+    connectionError.value = "请在执行设备中重新连接本机 Agent。";
   }
   return result;
+}
+export async function redeem(code: string) {
+  const res = await request("/pair/redeem", { code });
+  const data = await res.json();
+  if (!res.ok) throw Error(data.error);
+  sessionStorage.setItem(storageKey, data.key);
+  connectionError.value = "";
 }
 export async function connect() {
   if (!cloud) return true;
   const code = new URLSearchParams(location.hash.slice(1)).get("pair");
   if (code) {
     history.replaceState(null, "", location.pathname + location.search);
-    const res = await request("/pair/redeem", { code });
-    const data = await res.json();
-    if (!res.ok) throw Error(data.error);
-    sessionStorage.setItem(storageKey, data.key);
+    await redeem(code);
   }
   return !!sessionStorage.getItem(storageKey);
 }

@@ -5,7 +5,15 @@ import { fileURLToPath } from "node:url";
 import { assert } from "./domain/validation.js";
 const dist = fileURLToPath(new URL("../dist/", import.meta.url));
 const fixture = fileURLToPath(new URL("../web/fixture.html", import.meta.url));
-export function createHttp({ base, dir, store, routes, dispatch, origin }) {
+export function createHttp({
+  base,
+  dir,
+  store,
+  routes,
+  dispatch,
+  origin,
+  consent,
+}) {
   const app = Fastify({ bodyLimit: 262144, exposeHeadRoutes: false });
   app.setErrorHandler((err, req, res) =>
     res.code(400).send({ error: err.message }),
@@ -15,7 +23,7 @@ export function createHttp({ base, dir, store, routes, dispatch, origin }) {
     res.header("X-Frame-Options", "DENY");
     res.header("Cross-Origin-Resource-Policy", "same-origin");
   });
-  attachPairing(app, { base, dir, origin });
+  attachPairing(app, { base, dir, origin, consent });
   for (const [url, handler] of Object.entries(routes)) {
     app.post(url, async (req) => {
       assert(

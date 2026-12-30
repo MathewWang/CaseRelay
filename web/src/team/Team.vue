@@ -29,7 +29,8 @@ import {
   type Device,
   type Task,
 } from "./client";
-import { runner } from "../connection";
+import ProjectSetup from "./ProjectSetup.vue";
+import { runner, redeem } from "../connection";
 import type { Project } from "./client";
 import { stamp } from "../workspace";
 const user = ref(""),
@@ -105,10 +106,27 @@ async function refresh() {
     if (id === current.value?.id) current.value = detail;
   }
 }
+const canBind = ref(false);
 const returning = location.hash.startsWith("#pair=");
 const setupError = ref("");
 const workspaceOrigin = location.origin;
+const terminal = ref(false),
+  code = ref(""),
+  connecting = ref(false);
 async function openRunner() {
+  connecting.value = true;
+  pairingError.value = "";
+  try {
+    await authorize();
+  } catch (e) {
+    setupError.value = (e as Error).message;
+    terminal.value = false;
+  } finally {
+    connecting.value = false;
+    code.value = "";
+  }
+}
+async function authorize() {
   setupError.value = "";
   try {
     const result = await fetch(runner + "/pair/ready", {
@@ -120,11 +138,27 @@ async function openRunner() {
       signal: AbortSignal.timeout(4500),
     });
     if (!result.ok || !(await result.json()).ready) throw Error();
-    location.assign(runner + "/#device");
   } catch {
-    setupError.value =
-      "没有连接到本机 Runner。请确认它已启动，且 Chrome 允许此网站访问本地网络。";
+    throw Error(
+      "没有连接到本机 Runner。请确认它已启动，且 Chrome 允许此网站访问本地网络。",
+    );
   }
+  let ticket = code.value.trim();
+  if (!terminal.value) {
+    const answer = await localCall<{ code?: string; terminal?: boolean }>(
+      "pair/authorize",
+    );
+    if (answer.terminal) {
+      terminal.value = true;
+      return;
+    }
+    ticket = answer.code!;
+  }
+  await redeem(ticket);
+  terminal.value = false;
+  await changeProject(localStorage.getItem("relayProject") || "default");
+  attached.value =
+    (await localCall<{ device?: string }>("team/wake")).device || "";
 }
 let timer: number;
 onMounted(async () => {
@@ -159,7 +193,7 @@ async function signin() {
 }
 async function changeProject(id: string) {
   local.value = await localCall<Project>("team/project", { projectId: id });
-  localStorage.setItem("relayProject", id);
+  localStorage.setItem("relayProject", local.value.id);
 }
 async function bind() {
   const p = local.value!;
@@ -393,21 +427,37 @@ async function readPR() {
                 <button @click="run(() => revoke(d.id))">解除绑定</button>
               </div>
               <div v-if="!local">
-                <h3>连接这台电脑</h3>
+                <h3>第 1 步 · 连接本机 Agent</h3>
                 <p>
-                  测试由这台电脑上的 Codex 和 Chrome 执行。只查看报告无需连接。
+                  测试使用本机 Codex 和
+                  Chrome。允许浏览器访问本地网络，再在电脑上确认连接，随后在这里填写项目和站点。
                 </p>
-                <ol>
-                  <li>打开本机配置，填写项目名称和测试地址。</li>
-                  <li>授权本机 Agent，允许浏览器访问本地网络。</li>
-                  <li>返回这里确认关联项目。</li>
-                </ol>
                 <p v-if="setupError || pairingError" class="hint err">
                   {{ setupError || pairingError }}
                 </p>
-                <button class="primary" @click="run(openRunner)">
-                  {{ setupError ? "重新检测" : "打开本机配置" }}
-                </button>
+                <label v-if="terminal"
+                  >输入 Runner 终端显示的一次性配对码<input
+                    v-model="code"
+                    autocomplete="off"
+                /></label>
+                <p v-if="connecting" class="hint">
+                  等待授权，请查看浏览器或系统确认框…
+                </p>
+                <p>
+                  <button
+                    class="primary"
+                    :disabled="busy || (terminal && !code.trim())"
+                    @click="run(openRunner)"
+                  >
+                    {{
+                      terminal
+                        ? "确认配对"
+                        : setupError
+                          ? "重新检测"
+                          : "连接本机 Agent"
+                    }}
+                  </button>
+                </p>
                 <details :open="!!setupError">
                   <summary>首次安装或启动 Runner</summary>
                   <p>
@@ -424,13 +474,10 @@ npm start</pre>
                     已安装并配置过工作区时，只需在项目目录运行 npm start。PR
                     测试还需要登录 Codex 和 GitHub CLI。
                   </p>
-                  <a :href="runner + '/#device'" rel="noreferrer"
-                    >手动打开本机设备页</a
-                  >
                 </details>
               </div>
               <template v-else
-                ><h3>第 3 步 · 确认关联项目</h3>
+                ><small>已连接本机 Agent</small>
                 <select
                   :value="local.id"
                   @change="
@@ -446,35 +493,33 @@ npm start</pre>
                     {{ p.name }}
                   </option>
                 </select>
-                <p v-if="!local.env.web && !local.env.admin" class="hint">
-                  <a
-                    :href="
-                      runner +
-                      '/?project=' +
-                      encodeURIComponent(local.id) +
-                      '#device'
-                    "
-                    >请先配置测试地址</a
+                <ProjectSetup
+                  :key="local.id"
+                  :editable="!attached"
+                  @ready="canBind = $event"
+                />
+                <template v-if="canBind && (local.env.web || local.env.admin)">
+                  <p>
+                    工作区会保存项目名称、仓库、测试目标、步骤和文字报告。只同步新建的团队任务。每台
+                    Runner 同时绑定一个项目，重新绑定会替换旧连接。
+                  </p>
+                  <label
+                    ><input v-model="screens" type="checkbox" />共享截图（最多 3
+                    张，保存 7 天）</label
                   >
-                </p>
-                <p>
-                  工作区会保存项目名称、仓库、测试目标、步骤和文字报告。只同步新建的团队任务。每台
-                  Runner 同时绑定一个项目，重新绑定会替换旧连接。
-                </p>
-                <label
-                  ><input v-model="screens" type="checkbox" />共享截图（最多 3
-                  张，保存 7 天）</label
-                >
-                <small>截图可能包含业务数据。请确认团队成员均有权查看。</small>
-                <p>
-                  <button
-                    class="primary"
-                    :disabled="!local.env.web && !local.env.admin"
-                    @click="run(bind)"
+                  <small
+                    >截图可能包含业务数据。请确认团队成员均有权查看。</small
                   >
-                    确认关联项目
-                  </button>
-                </p></template
+                  <p>
+                    <button
+                      class="primary"
+                      :disabled="!local.env.web && !local.env.admin"
+                      @click="run(bind)"
+                    >
+                      确认关联项目
+                    </button>
+                  </p></template
+                ></template
               >
               <h3>团队设备</h3>
               <p v-for="d in board.devices" :key="d.id">

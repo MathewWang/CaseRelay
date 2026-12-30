@@ -14,7 +14,7 @@ import { accountRoutes } from "./routes/accounts.js";
 import { planningRoutes } from "./routes/planning.js";
 import { runRoutes } from "./routes/runs.js";
 
-export function createApp({ port, dir, provider = codex, origin }) {
+export function createApp({ port, dir, provider = codex, origin, consent }) {
   const agent = createPlanner(provider);
   const base = "http://127.0.0.1:" + port;
   const { store, allRuns, save, close } = openStore(dir);
@@ -84,7 +84,15 @@ export function createApp({ port, dir, provider = codex, origin }) {
     queue.tick();
     return view(state);
   }
-  const app = createHttp({ base, dir, store, routes, dispatch, origin });
+  const app = createHttp({
+    base,
+    dir,
+    store,
+    routes,
+    dispatch,
+    origin,
+    consent,
+  });
   attachWorker(app, { dir, store, dispatch, routes, save, forProject, base });
   let stop;
   app.server.once("listening", () => {

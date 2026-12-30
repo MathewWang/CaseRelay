@@ -33,18 +33,58 @@ export function attachWorker(
     clearTimeout(timer);
     fs.rmSync(bindingFile, { force: true });
   }
-  app.post("/team/project", async (req) => {
-    assert(req.headers.origin === origin);
-    const project =
-      store.projects.find((p) => p.id === req.body.projectId) ||
-      store.projects[0];
+  function metadata(project) {
     const { id, name, env } = project;
     return {
       id,
       name,
-      env: { web: !!env.web, admin: !!env.admin, repo: env.repo },
+      env: { web: env.web, admin: env.admin, repo: env.repo },
+      sessions: forProject(project).sessionInfo(),
       projects: store.projects.map(({ id, name }) => ({ id, name })),
     };
+  }
+  function selected(req) {
+    assert(req.headers.origin === origin);
+    return store.projects.find((p) => p.id === req.body.projectId);
+  }
+  app.post("/team/project", async (req) =>
+    metadata(selected(req) || store.projects[0]),
+  );
+  app.post("/team/setup", async (req) => {
+    const project = selected(req);
+    assert(project, "项目不存在");
+    const { name, web, admin, repo } = req.body;
+    assert(
+      typeof web === "string" &&
+        typeof admin === "string" &&
+        (web.trim() || admin.trim()),
+      "请填写至少一个测试地址",
+    );
+    assert(
+      !project.runs.some((r) => !r.end || r.analyzing),
+      "项目有未完成任务，请稍后修改",
+    );
+    assert(binding?.projectId !== project.id, "请先解除设备绑定，再修改项目");
+    await dispatch(routes["/settings"], {
+      projectId: project.id,
+      setupName: name,
+      web,
+      admin,
+      repo,
+    });
+    return metadata(project);
+  });
+  app.post("/team/site", async (req) => {
+    const project = selected(req);
+    const { site, action } = req.body;
+    assert(project && ["admin", "web"].includes(site) && project.env[site]);
+    assert(["login", "capture"].includes(action));
+    await dispatch(routes["/" + action], {
+      projectId: project.id,
+      site,
+      current: true,
+    });
+    return metadata(project);
   });
   app.post("/team/connect", async (req) => {
     assert(req.headers.origin === origin);

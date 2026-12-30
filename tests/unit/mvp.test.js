@@ -103,3 +103,70 @@ test("workspace uses a single canonical HTTPS origin", () => {
   ])
     assert.equal(isConsoleOrigin(origin), false);
 });
+
+test("inline setup requires local consent and only returns project metadata", async (t) => {
+  const dir = tmp(t),
+    origin = "https://team.example.com";
+  fs.writeFileSync(
+    dir + "/team.json",
+    JSON.stringify({
+      origin,
+      api: "https://example.execute-api.us-east-2.amazonaws.com",
+    }),
+  );
+  let approved = false;
+  const app = createApp({
+    dir,
+    origin,
+    port: 4317,
+    consent: async () => approved,
+  });
+  t.after(() => app.close());
+  const post = (url, payload = {}, key = "") =>
+    app.inject({
+      method: "POST",
+      url,
+      payload,
+      headers: {
+        host: "127.0.0.1:4317",
+        origin,
+        authorization: "Bearer " + key,
+      },
+    });
+  assert.equal((await post("/pair/authorize")).statusCode, 400);
+  assert.equal((await post("/team/setup")).statusCode, 401);
+  approved = true;
+  const { code } = (await post("/pair/authorize")).json();
+  assert.ok(code);
+  const { key } = (await post("/pair/redeem", { code })).json();
+  const config = {
+    projectId: "default",
+    web: "https://example.com",
+    admin: "",
+    name: "Example",
+    repo: "owner/repo",
+  };
+  assert.equal(
+    (await post("/team/setup", { ...config, web: "bad" }, key)).statusCode,
+    400,
+  );
+  assert.equal((await post("/team/project", {}, key)).json().name, "默认项目");
+  const project = (await post("/team/setup", config, key)).json();
+  assert.equal(project.error, undefined);
+  assert.equal(project.name, "Example");
+  assert.equal(project.env.web, config.web);
+  assert.ok(
+    !("agent" in project || "runs" in project || "accounts" in project),
+  );
+  assert.equal(
+    (
+      await post(
+        "/team/site",
+        { ...config, action: "logout", site: "web" },
+        key,
+      )
+    ).statusCode,
+    400,
+  );
+  assert.equal((await post("/settings", config, key)).statusCode, 403);
+});

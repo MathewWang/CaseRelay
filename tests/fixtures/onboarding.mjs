@@ -1,6 +1,6 @@
 // Opt-in smoke test on an idle workstation. No real project or cloud binding is created.
 import { chromium } from "playwright-core";
-import { startRunner } from "../../src/sdk.js";
+import { createApp } from "../../src/app.js";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -19,6 +19,10 @@ try {
   p.setDefaultTimeout(12000);
   const click = (t) => p.getByText(t, { exact: true }).first().click();
   await p.context().grantPermissions(["local-network-access"], { origin });
+  const navigations = [];
+  p.on("framenavigated", (f) => {
+    if (f === p.mainFrame()) navigations.push(new URL(f.url()).origin);
+  });
   await p.goto(origin);
   assert.equal(new URL(p.url()).origin, origin);
   const [user, pw] = fs
@@ -29,25 +33,29 @@ try {
   await p.locator("input[type=password]").fill(pw);
   await click("登录");
   await click("执行设备");
-  await click("打开本机配置");
+  await click("连接本机 Agent");
   await p.getByText("重新检测", { exact: true }).waitFor();
   console.log("Offline recovery visible");
-  runner = await startRunner({ dir, port: 4317 });
+  runner = createApp({
+    dir,
+    port: 4317,
+    consent: async (from) => from === origin,
+  });
+  await runner.listen({ host: "127.0.0.1", port: 4317 });
   await click("重新检测");
   await p.getByPlaceholder("默认项目").fill("Onboarding");
   await p.fill("#web", "https://example.org");
   await click("保存并继续");
-  await click("关联并打开云端工作区");
+
   await p.getByText("确认关联项目", { exact: true }).waitFor();
   assert.equal(new URL(p.url()).origin, origin);
   assert.equal(
     await p.locator(".body option:checked").innerText(),
     "Onboarding",
   );
+  assert.deepEqual([...new Set(navigations)], [origin]);
   assert.equal(fs.existsSync(path.join(dir, "binding.json")), false);
-  console.log(
-    "Blank project, local setup and return to team confirmation passed",
-  );
+  console.log("Project and confirmation stayed on the cloud origin");
 } finally {
   await browser.close();
   await runner?.close();

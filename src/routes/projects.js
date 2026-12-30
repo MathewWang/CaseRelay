@@ -53,7 +53,11 @@ export const projectRoutes = {
     save();
     return view(state);
   },
-  "/settings"({ state, sessions, port }, d) {
+  "/settings"({ store, state, sessions, port }, d) {
+    const nextName =
+      d.setupName === undefined
+        ? state.name
+        : projectName(store, d.setupName, state.id);
     let env = { web: short(d.web), admin: short(d.admin), repo: short(d.repo) };
     env.repo = env.repo
       .replace(/^https:\/\/github\.com\//i, "")
@@ -69,6 +73,7 @@ export const projectRoutes = {
       if (env[site] !== state.env[site]) sessions.clearSessions(site);
     if (env.admin !== state.env.admin || env.repo !== state.env.repo)
       state.routes = {};
+    state.name = nextName;
     Object.assign(state.env, env);
   },
 };

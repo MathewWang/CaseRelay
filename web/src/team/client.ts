@@ -1,7 +1,8 @@
 export type Project = {
   id: string;
   name: string;
-  env: { web: boolean; admin: boolean; repo: string };
+  env: { web: string; admin: string; repo: string };
+  sessions: string[];
   projects: { id: string; name: string }[];
 };
 import { request, connect, connectionError } from "../connection";
@@ -78,6 +79,10 @@ export async function localCall<T>(
     ...fields,
   });
   const data = await r.json();
+  if (r.status === 401) {
+    local.value = undefined;
+    pairingError.value = "连接已失效，请重新授权。";
+  }
   if (!r.ok) throw Error(data.error);
   return data;
 }
