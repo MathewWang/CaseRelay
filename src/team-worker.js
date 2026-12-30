@@ -1,3 +1,4 @@
+import { validateSettings } from "./routes/projects.js";
 import { replayPlan } from "./domain/replay.js";
 import fs from "node:fs";
 import { assert } from "./domain/validation.js";
@@ -95,6 +96,11 @@ export function attachWorker(
       name,
       env: { web: env.web, admin: env.admin, repo: env.repo },
       sessions: forProject(project).sessionInfo(),
+      expired: forProject(project)
+        .list()
+        .filter((p) => p.active && p.status === "expired")
+        .map((p) => p.site),
+      locked: forProject(project).locked,
       linked: binding?.projects.map((p) => p.projectId) ?? [],
       limit: slots.limit,
       projects: store.projects.map(({ id, name }) => ({ id, name })),
@@ -138,23 +144,51 @@ export function attachWorker(
       !project.runs.some((r) => !r.end || r.analyzing),
       "项目有未完成任务，请稍后修改",
     );
-    assert(
-      !binding?.projects.some((p) => p.projectId === project.id),
-      "请先解除设备绑定，再修改项目",
-    );
-    await dispatch(routes["/settings"], {
-      projectId: project.id,
-      setupName: name,
-      web,
-      admin,
-      repo,
-    });
+    const fields = { projectId: project.id, setupName: name, web, admin, repo };
+    const previous = binding?.projects;
+    const linked = previous?.find((p) => p.projectId === project.id);
+    if (linked) {
+      assert(req.body.device === binding.device, "请在关联该项目的电脑上修改");
+      assert(!inFlight.has(project.id), "项目正在处理任务，请稍后修改");
+      const next = validateSettings(store, project, new URL(base).port, fields);
+      const updated = link(
+        { ...project, ...next, env: { ...project.env, ...next.env } },
+        linked.images,
+      );
+      // Confirm cloud metadata before changing local settings or clearing any sessions.
+      await configure(
+        binding,
+        previous.map((p) => (p === linked ? updated : p)),
+        slots.limit,
+      );
+    }
+    try {
+      await dispatch(routes["/settings"], fields);
+    } catch (error) {
+      if (linked) await configure(binding, previous, slots.limit);
+      throw error;
+    }
     return metadata(project);
   });
   app.post("/team/site", async (req) => {
     const project = selected(req);
     const { site, action } = req.body;
     assert(project && ["admin", "web"].includes(site) && project.env[site]);
+    if (binding?.projects.some((p) => p.projectId === project.id)) {
+      assert(req.body.device === binding.device, "请在关联该项目的电脑上登录");
+      if (action === "capture")
+        assert(
+          !inFlight.has(project.id) &&
+            !project.runs.some(
+              (r) => !r.end && ["queued", "running"].includes(r.status),
+            ),
+          "项目正在运行，请稍后再保存会话",
+        );
+    }
+    if (action === "cancel") {
+      forProject(project).cancel(site);
+      return metadata(project);
+    }
     assert(["login", "capture"].includes(action));
     await dispatch(routes["/" + action], {
       projectId: project.id,
@@ -233,6 +267,7 @@ export function attachWorker(
   }
   async function tick() {
     if (busy || !binding || stopped) return;
+    if (configuring) return wake(1000);
     busy = true;
     const b = binding;
     let delay = 60000;
@@ -247,6 +282,10 @@ export function attachWorker(
         used: slots.used,
       });
       if (binding !== b || stopped || !tasks?.length) return;
+      if (configuring) {
+        delay = 1000;
+        return;
+      }
       delay = 2500;
       let taken = 0;
       for (const task of tasks) {

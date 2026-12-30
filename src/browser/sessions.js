@@ -372,6 +372,7 @@ export function createSessions(vault, env = {}) {
     }
   }
   return {
+    cancel,
     clearSessions,
     select,
     forget,

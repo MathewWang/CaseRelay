@@ -25,6 +25,18 @@ try {
     seen: Date.now(),
   };
   let pending;
+  const siteCalls = [];
+  const second = {
+    id: "second",
+    name: "Second",
+    env: {
+      web: "https://web.example.test",
+      admin: "https://admin.example.test",
+      repo: "org/second",
+    },
+    sessions: ["web", "admin"],
+    linked: ["default", "second"],
+  };
   const calls = [];
   await page.route("**/*", async (route) => {
     const request = route.request(),
@@ -54,7 +66,15 @@ try {
       };
       return ok(pending);
     }
+    if (path === "/team/site") {
+      siteCalls.push(body);
+      return ok(second);
+    }
     if (path === "/team/setup") {
+      if (body.projectId === "second") {
+        second.name = projects[1].project = body.name;
+        return ok(second);
+      }
       pending.env.web = body.web;
       return ok(pending);
     }
@@ -66,6 +86,8 @@ try {
       });
       return ok({});
     }
+    if (path === "/team/project" && body.projectId === "second")
+      return ok(second);
     if (path === "/team/project")
       return ok({
         ...pending,
@@ -124,6 +146,36 @@ try {
   assert.equal(calls.at(-1), "runner/second");
   await page.reload();
   await page.getByText("Second test").waitFor();
+  await picker.click();
+  await page.getByText("项目设置与登录", { exact: true }).click();
+  const panel = page.locator(".drawer");
+  await panel.getByText("修改项目配置").click();
+  assert.equal(await panel.locator("#repo").inputValue(), "org/second");
+  await panel.locator("#web").fill("https://different.example.test");
+  assert.ok(await panel.getByText("保存修改").isDisabled());
+  await panel.getByText("取消", { exact: true }).click();
+  await panel.getByRole("group", { name: "Web" }).getByText("重新登录").click();
+  await panel.getByText("取消登录").click();
+  await panel
+    .getByRole("group", { name: "运营后台" })
+    .getByText("重新登录")
+    .click();
+  await panel.getByText("使用会话", { exact: true }).click();
+  await panel.getByText("运营后台 登录会话已更新").waitFor();
+  assert.deepEqual(
+    siteCalls.map((x) => [x.projectId, x.device, x.site, x.action]),
+    ["web/login", "web/cancel", "admin/login", "admin/capture"].map((s) => [
+      "second",
+      "runner",
+      ...s.split("/"),
+    ]),
+  );
+  await panel.getByText("修改项目配置").click();
+  await panel.getByLabel("项目名称").fill("Renamed");
+  await panel.getByText("保存修改").click();
+  await panel.getByText("项目配置已保存").waitFor();
+  await page.locator(".drawer .head button").click();
+  await page.getByText("Renamed test").waitFor();
   await page.getByText("新建任务", { exact: true }).click();
   assert.equal(
     await page.locator(".drawer select").first().inputValue(),

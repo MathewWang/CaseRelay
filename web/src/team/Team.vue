@@ -255,8 +255,29 @@ async function switchProject(key: string) {
   }
 }
 const onboarding = ref(false);
+const managing = ref(false);
+const targetLocal = computed(() => device.value?.projectId || "default");
+const ownRunner = computed(() =>
+  mine.value.some((d) => d.id === attached.value),
+);
+const settingsReady = computed(
+  () =>
+    !!device.value &&
+    attached.value === device.value.id &&
+    local.value?.id === targetLocal.value &&
+    linked.value,
+);
+async function openSettings() {
+  if (!device.value) return;
+  managing.value = true;
+  drawer.value = "bind";
+  if (local.value && attached.value === device.value.id)
+    await changeProject(targetLocal.value);
+}
+
 watch(drawer, (v) => {
   if (v !== "bind") {
+    managing.value = false;
     onboarding.value = false;
     creating.value = false;
     newName.value = "";
@@ -317,7 +338,11 @@ async function authorize() {
   }
   await redeem(ticket);
   terminal.value = false;
-  await changeProject(localStorage.getItem("relayProject") || "default");
+  await changeProject(
+    managing.value
+      ? targetLocal.value
+      : localStorage.getItem("relayProject") || "default",
+  );
   attached.value =
     (await localCall<{ device?: string }>("team/wake")).device || "";
 }
@@ -664,6 +689,7 @@ async function readPR() {
         :scope="selected"
         @pick="(key) => run(() => switchProject(key))"
         @new-project="startProject"
+        @settings="run(openSettings)"
         :board="board"
         :readonly="!!selected && !device"
         :labels="labels"
@@ -693,9 +719,11 @@ async function readPR() {
             <h2>
               {{
                 drawer === "bind"
-                  ? onboarding
-                    ? "创建项目"
-                    : "执行设备"
+                  ? managing
+                    ? "项目设置与登录"
+                    : onboarding
+                      ? "创建项目"
+                      : "执行设备"
                   : drawer === "task"
                     ? "新建团队任务"
                     : drawer === "batch"
@@ -733,7 +761,7 @@ async function readPR() {
           <template v-else
             ><div class="body" :inert="busy">
               <template v-if="drawer === 'bind'">
-                <template v-if="!onboarding"
+                <template v-if="!onboarding && !managing"
                   ><h3 v-if="mine.length">我的设备</h3>
                   <div v-for="d in mine" :key="d.id" class="item">
                     <div class="grow">
@@ -769,6 +797,7 @@ async function readPR() {
                     <button @click="run(() => revoke(d.id))">解除设备</button>
                   </div>
                 </template>
+                <h3 v-if="managing">{{ device?.project }}</h3>
                 <div v-if="!local">
                   <h3>第 1 步 · 连接本机 Agent</h3>
                   <p>
@@ -819,6 +848,17 @@ npm start</pre>
                     </p>
                   </details>
                 </div>
+                <template v-else-if="managing">
+                  <ProjectSetup
+                    v-if="settingsReady"
+                    :key="local.id"
+                    linked
+                    @saved="run(refresh)"
+                  />
+                  <p v-else class="hint err">
+                    当前项目未关联到这台电脑。请在项目所属的执行设备上打开设置。
+                  </p>
+                </template>
                 <template v-else
                   ><template v-if="!onboarding"
                     ><h3>本机 Agent 已连接</h3>
@@ -884,14 +924,16 @@ npm start</pre>
                     </select>
                     <ProjectSetup
                       :key="local.id"
-                      :editable="!linked"
+                      :linked="linked"
+                      :readonly="linked && !ownRunner"
+                      @saved="run(refresh)"
                       @ready="canBind = $event"
                     />
-                    <p v-if="linked" class="hint">
-                      已关联 · 在首页标题旁切换到此项目后即可新建任务。
-                    </p>
+
                     <template
-                      v-else-if="canBind && (local.env.web || local.env.admin)"
+                      v-if="
+                        !linked && canBind && (local.env.web || local.env.admin)
+                      "
                     >
                       <p>
                         工作区会保存项目名称、仓库、测试目标、步骤和文字报告。只同步新建的团队任务。添加项目会保留已有项目，登录会话和截图共享设置按项目隔离。
@@ -917,8 +959,11 @@ npm start</pre>
                     ></template
                   >
                 </template>
-                <h3 v-if="!onboarding">团队设备</h3>
-                <p v-for="d in onboarding ? [] : board.devices" :key="d.id">
+                <h3 v-if="!onboarding && !managing">团队设备</h3>
+                <p
+                  v-for="d in onboarding || managing ? [] : board.devices"
+                  :key="d.id"
+                >
                   {{ d.name }} · {{ (d.projects || [d]).length }} 个项目 ·
                   {{ live(d) ? "在线" : "离线" }}
                 </p>

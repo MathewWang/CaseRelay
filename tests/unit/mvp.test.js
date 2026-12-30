@@ -189,7 +189,11 @@ test("one device keeps both project bindings and its limit after restart", async
     const body = JSON.parse(opts.body);
     assert.equal(body.device, device);
     assert.equal(opts.headers.authorization, "Bearer " + token);
-    if (body.action === "configure") configs.push(body);
+    if (body.action === "configure") {
+      if (body.projects.some((p) => p.project === "unavailable"))
+        return Response.json({}, { status: 503 });
+      configs.push(body);
+    }
     return Response.json({ tasks: [] });
   });
   async function connect() {
@@ -251,6 +255,42 @@ test("one device keeps both project bindings and its limit after restart", async
   assert.equal(project.limit, 3);
   assert.deepEqual(project.linked, ["default", id]);
   assert.equal(project.name, "beta");
+  const edit = {
+    device,
+    projectId: id,
+    name: "updated",
+    web: "https://new.example.com",
+    admin: "https://admin.example.com",
+    repo: "org/new",
+  };
+  await assert.rejects(
+    next.post("/team/setup", { ...edit, device: "wrong" }),
+    /关联该项目/,
+  );
+  await assert.rejects(
+    next.post("/team/setup", { ...edit, name: "unavailable" }),
+    /同步失败/,
+  );
+  assert.equal(
+    (await next.post("/team/project", { projectId: id })).name,
+    "beta",
+  );
+  const saved = await next.post("/team/setup", edit);
+  assert.equal(saved.name, "updated");
+  assert.equal(saved.env.admin, edit.admin);
+  assert.deepEqual(
+    configs.at(-1).projects.map((p) => p.repo),
+    ["team/alpha", "org/new"],
+  );
+  assert.deepEqual(configs.at(-1).projects[1].sites, ["web", "admin"]);
+  assert.equal(configs.at(-1).limit, 3);
+  assert.ok(!JSON.stringify(configs).includes("admin.example.com"));
+  const binding = JSON.parse(fs.readFileSync(dir + "/binding.json"));
+  assert.deepEqual(
+    binding.projects.map((p) => p.images),
+    [true, false],
+  );
+  assert.deepEqual(JSON.parse(binding.projects[1].config)[1], saved.env);
   await next.app.close();
 });
 

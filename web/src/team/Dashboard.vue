@@ -32,6 +32,7 @@ const props = defineProps<{
 defineEmits<{
   pick: [key: string];
   newProject: [];
+  settings: [];
   refresh: [];
   bind: [];
   create: [];
@@ -111,6 +112,8 @@ function title(t: Task) {
           <span class="visibility">团队可见</span>
           <ProjectPicker
             :items="projects"
+            :can-manage="!readonly"
+            @settings="$emit('settings')"
             :selected="scope"
             :busy="busy"
             @pick="$emit('pick', $event)"

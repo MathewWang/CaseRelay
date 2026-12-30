@@ -3,6 +3,8 @@ export type Project = {
   name: string;
   env: { web: string; admin: string; repo: string };
   sessions: string[];
+  expired?: string[];
+  locked?: boolean;
   linked: string[];
   limit: number;
   projects: { id: string; name: string }[];

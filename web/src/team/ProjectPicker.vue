@@ -1,13 +1,20 @@
 <script setup lang="ts">
 import { computed, ref, onMounted, onUnmounted } from "vue";
-import { FolderKanban, ChevronDown, Check, Plus } from "lucide-vue-next";
+import {
+  Settings2,
+  FolderKanban,
+  ChevronDown,
+  Check,
+  Plus,
+} from "lucide-vue-next";
 import type { ProjectOption } from "./projects";
 const props = defineProps<{
   items: ProjectOption[];
   selected: string;
   busy: boolean;
+  canManage: boolean;
 }>();
-const emit = defineEmits<{ pick: [key: string]; create: [] }>();
+const emit = defineEmits<{ pick: [key: string]; create: []; settings: [] }>();
 const current = computed(() =>
   props.items.find((p) => p.key === props.selected),
 );
@@ -67,6 +74,16 @@ function close() {
           ><Check v-if="p.key === selected" :size="16" />
         </button>
       </div>
+      <button
+        v-if="canManage && current"
+        class="create settings"
+        @click="
+          close();
+          emit('settings');
+        "
+      >
+        <Settings2 :size="16" />项目设置与登录
+      </button>
       <button
         class="create"
         @click="
@@ -128,6 +145,10 @@ svg {
 .menu button[aria-pressed="true"] {
   background: #f4f2ff;
   color: var(--p);
+}
+.menu .settings {
+  border-top: 1px solid var(--l);
+  margin-top: 5px;
 }
 .menu .create {
   justify-content: flex-start;
