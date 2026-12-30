@@ -4,22 +4,88 @@ export const finalItem = (item) =>
 export function unresolved(task) {
   return (task.report?.pending || []).filter((item) => !finalItem(item)).length;
 }
+
+// Project historical results without rewriting their evidence. Existing indices stay stable.
+export function actionable(task) {
+  if (
+    task.parentId ||
+    task.dataPlan ||
+    !["failed", "blocked", "completed", "partial"].includes(task.status) ||
+    !task.report?.cases?.length
+  )
+    return task;
+  const next = structuredClone(task),
+    pending = (next.report.pending ??= []);
+  next.report.cases.forEach((c, index) => {
+    if (
+      !["blocked", "failed"].includes(c.status) ||
+      pending.some((i) => i.caseIndex === index)
+    )
+      return;
+    pending.push({
+      caseIndex: index,
+      name: c.name,
+      expected: c.name,
+      needs: c.reason || "重新检查该用例",
+      original: c.status,
+    });
+  });
+  return next;
+}
+export function present(task) {
+  const next = actionable(task);
+  if (
+    next.parentId ||
+    !["failed", "blocked", "partial", "completed"].includes(next.status)
+  )
+    return next;
+  const view = summarize(next);
+  const remaining = unresolved(next);
+  const status = view.hasFailure
+    ? "failed"
+    : remaining
+      ? view.hasBlock
+        ? "blocked"
+        : "partial"
+      : next.status;
+  return {
+    ...next,
+    remaining,
+    hasFailure: view.hasFailure,
+    hasBlock: view.hasBlock,
+    status,
+    progress: next.report?.cases?.length ? view.progress : next.progress,
+  };
+}
 export function summarize(task) {
-  const cases = task.report?.cases || [];
-  const items = task.report?.pending || [];
-  const count = (status) =>
-    cases.filter((c) => c.status === status).length +
-    items.filter((i) => i.result === status).length;
+  const cases = task.report?.cases || [],
+    items = task.report?.pending || [];
+  const results = cases.map((c, n) => {
+    const i = items.find((i) => i.caseIndex === n);
+    if (i?.result === "passed" && !(c.status === "failed" && i.limited))
+      return "passed";
+    if (i?.result === "failed") return "failed";
+    if (i?.result === "skipped" && c.status === "blocked") return "skipped";
+    return c.status;
+  });
+  results.push(
+    ...items
+      .filter((i) => i.caseIndex === undefined && finalItem(i))
+      .map((i) => i.result),
+  );
+  const count = (status) => results.filter((s) => s === status).length;
   const left = unresolved(task);
-  const failed = count("failed") || (task.status === "failed" ? 1 : 0);
-  const blocked = count("blocked") || (task.status === "blocked" ? 1 : 0);
+  const failed =
+    count("failed") || (!cases.length && task.status === "failed" ? 1 : 0);
+  const blocked =
+    count("blocked") || (!cases.length && task.status === "blocked" ? 1 : 0);
   const skipped = count("skipped");
   const progress = [
     `通过 ${count("passed")} 条`,
     failed && `失败 ${failed} 条`,
     blocked && `阻塞 ${blocked} 条`,
     skipped && `跳过 ${skipped} 项`,
-    left && `待补充 ${left} 项`,
+    left && `待处理 ${left} 项`,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -28,6 +94,8 @@ export function summarize(task) {
     updated: Date.now(),
     progress,
     hasIssues: !!(failed || blocked),
+    hasFailure: !!failed,
+    hasBlock: !!blocked,
     status: left ? task.status : "completed",
   };
 }
@@ -36,6 +104,7 @@ export function settle(parent, child) {
   const item = next.report.pending[child.itemIndex];
   if (item?.childId !== child.id || !item.active) throw Error("补测记录已变更");
   item.active = false;
+  item.limited = !!child.loadScope;
   item.result = child.status;
   item.note =
     child.status === "partial"

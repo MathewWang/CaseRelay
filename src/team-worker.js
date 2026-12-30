@@ -1,14 +1,16 @@
+import { replyToTask } from "./agents/task-chat.js";
 import { extendPlan } from "./domain/extend-plan.js";
 import { validateSettings } from "./routes/projects.js";
 import { replayPlan } from "./domain/replay.js";
 import fs from "node:fs";
 import { assert } from "./domain/validation.js";
+import { caseRetry } from "./domain/replay.js";
 import { caseReport } from "./domain/cases.js";
 
 // A runner pulls only its own work. Never send cookies, model credentials, source files or the PR patch.
 export function attachWorker(
   app,
-  { slots, dir, store, dispatch, routes, save, forProject, base },
+  { resolve, slots, dir, store, dispatch, routes, save, forProject, base },
 ) {
   const configFile = dir + "/team.json",
     bindingFile = dir + "/binding.json";
@@ -286,6 +288,30 @@ export function attachWorker(
     }
     return res.json();
   }
+  let chatting = false;
+  async function answer(b, q) {
+    const p = store.projects.find((x) => x.id === q.projectId);
+    let text = "该项目未连接，请检查执行设备。";
+    const agent = p?.agent.kind === "antigravity" ? "Antigravity" : "Codex";
+    if (
+      p &&
+      b.projects.some((x) => x.projectId === p.id && x.config === config(p))
+    ) {
+      try {
+        text = await replyToTask(resolve(p.agent.kind), p.agent, q);
+      } catch {
+        text = "未能获取回复，请检查本机 Agent 的登录状态和额度后重试。";
+      }
+    }
+    if (binding === b && !stopped)
+      await send(b, {
+        action: "answer",
+        questionId: q.id,
+        id: q.taskId,
+        text,
+        agent,
+      });
+  }
   async function tick() {
     if (busy || !binding || stopped) return;
     if (configuring) return wake(1000);
@@ -295,7 +321,8 @@ export function attachWorker(
     try {
       if (!b.limit && b.projects.length)
         await configure(b, b.projects, slots.limit);
-      const { tasks } = await send(b, {
+      const { tasks, question } = await send(b, {
+        chat: !chatting,
         action: "poll",
         multi: true,
         dataPolicy: 1,
@@ -303,7 +330,17 @@ export function attachWorker(
         scenarios: true,
         used: slots.used,
       });
-      if (binding !== b || stopped || !tasks?.length) return;
+      if (binding !== b || stopped) return;
+      if (question && !chatting) {
+        chatting = true;
+        void answer(b, question)
+          .catch(() => {})
+          .finally(() => {
+            chatting = false;
+            wake();
+          });
+      }
+      if (!tasks?.length) return;
       if (configuring) {
         delay = 1000;
         return;
@@ -343,15 +380,24 @@ export function attachWorker(
     const id = task.id;
     assert(/^\d+-[a-f0-9-]{36}$/.test(id));
     const file = dir + "/" + id + ".proposal";
+    let run;
     const update = (status, progress, report) =>
-      send(b, { action: "update", status, id, progress, report });
+      send(b, {
+        action: "update",
+        instruction: task.instruction,
+        liveCase: status === "running" ? run?.liveCase : undefined,
+        status,
+        id,
+        progress,
+        report,
+      });
     const local = (route, data) =>
       dispatch(routes[route], { ...data, projectId: state.id });
     if (!state || !project || project.config !== config(state)) {
       await update("blocked", "站点或 Agent 已变更，请重新关联");
       return;
     }
-    let run = state.runs.find((r) => r.teamId === id);
+    run = state.runs.find((r) => r.teamId === id);
     if (task.status === "queued" || task.status === "planning") {
       if (task.status === "queued")
         await update(
@@ -364,7 +410,9 @@ export function attachWorker(
         !task.dataPlan &&
         (!task.parentId || task.readOnlyBlind === true);
       const goal =
-        task.goal ||
+        (task.instruction
+          ? [task.goal, "追加要求：" + task.instruction].join("。")
+          : task.goal) ||
         (blind
           ? "检查主要标题和刷新后可见性"
           : task.dataPlan
@@ -381,7 +429,21 @@ export function attachWorker(
               : "自建数据回归");
       let proposal;
       try {
-        if (task.sourceId) {
+        if (
+          task.parentId &&
+          Number.isInteger(task.retryIndex) &&
+          !task.instruction &&
+          !task.dataPlan
+        ) {
+          const source = state.runs.find((r) => r.teamId === task.parentId);
+          proposal = caseRetry(
+            source,
+            task,
+            state.env,
+            forProject(state).revisions(),
+            blind,
+          );
+        } else if (task.sourceId) {
           assert(/^\d+-[a-f0-9-]{36}$/.test(task.sourceId));
           const prior = dir + "/" + task.sourceId + ".proposal";
           const source =
@@ -512,6 +574,8 @@ export function attachWorker(
       run.status = "queued";
       save();
     }
+    if (!run.dataPlan && run.liveCase && run.liveCase === task.skipCase)
+      run.skipCase = task.skipCase;
     if (!run.end || run.analyzing) {
       await update(
         "running",

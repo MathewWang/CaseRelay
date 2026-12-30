@@ -42,6 +42,7 @@ try {
     "cloud/index.mjs",
     "cloud/followup.mjs",
     "cloud/review.mjs",
+    "cloud/conversation.mjs",
     ...["discovery", "test-data", "blind", "plan", "validation", "cases"].map(
       (n) => "src/domain/" + n + ".js",
     ),

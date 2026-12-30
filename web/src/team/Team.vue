@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nextTick, computed, ref, onMounted, onUnmounted, watch } from "vue";
 import {
+  MessageSquare,
   Layers,
   Pin,
   LogOut,
@@ -31,6 +32,7 @@ import { usePullDays, type Pull } from "./pr-days";
 import { catalog, projectKey, type ProjectOption } from "./projects";
 import TestData from "../shared/TestData.vue";
 import Dashboard from "./Dashboard.vue";
+import AgentChat from "./AgentChat.vue";
 import FollowUp from "./FollowUp.vue";
 import RoutineManager from "./RoutineManager.vue";
 import PlanEditor from "./PlanEditor.vue";
@@ -181,11 +183,12 @@ const labels: Record<string, string> = {
   approved: "等待执行",
   running: "执行中",
   passed: "已通过",
-  failed: "有失败",
+  failed: "测试失败",
+  skipped: "已跳过",
   completed: "已完成",
   partial: "待补充",
   cancelled: "已取消",
-  blocked: "已阻塞",
+  blocked: "需处理",
 };
 const ongoing = ["queued", "planning", "approved", "running"];
 const newRoutine = ref(false);
@@ -251,7 +254,11 @@ async function refresh(scope = selected.value) {
   const id = current.value?.id;
   if (drawer.value === "detail" && id) {
     const detail = await team<Task>("detail", { id });
-    if (id === current.value?.id) current.value = detail;
+    if (id === current.value?.id) {
+      if (current.value?.instruction !== detail.instruction)
+        edited.value = undefined;
+      current.value = detail;
+    }
   }
 }
 async function switchProject(key: string) {
@@ -525,6 +532,8 @@ function progressText(t: Task) {
   if (t.status === "review") return "请核对下方用例，确认后仍需手动开始测试。";
   if (t.parentId && ["partial", "blocked", "cancelled"].includes(t.status))
     return (t.progress || "补测未完成") + "。请返回原任务补充条件或跳过。";
+  if (t.status === "partial" && t.remaining)
+    return t.progress || "请处理未完成的用例";
   if (t.status === "partial")
     return t.progress?.includes("待补充")
       ? t.progress
@@ -608,7 +617,17 @@ async function create() {
   batch.value = "";
   await show(task);
 }
+const chatting = ref(false),
+  chatIndex = ref<number>();
+function openChat(i?: number) {
+  chatIndex.value = i;
+  chatting.value = true;
+}
+watch(drawer, (v) => {
+  if (v !== "detail") chatting.value = false;
+});
 async function openRelated(id: string) {
+  chatting.value = false;
   await show(await team<Task>("detail", { id }));
 }
 async function resolvePending(action: string, index: number, note: string) {
@@ -631,6 +650,7 @@ async function show(t: Task) {
 async function decide(action: string) {
   const t = await team<Task>(action, {
     id: current.value?.id,
+    instruction: current.value?.instruction,
     inputs: action === "confirm" ? edited.value : undefined,
   });
   if (action === "confirm") {
@@ -759,11 +779,32 @@ async function readPR() {
         "
         @manage="manageRoutines"
         @trigger="(action, id) => run(() => triggerRoutine(action, id))"
+        @chat="
+          (t) =>
+            run(async () => {
+              await show(t);
+              openChat();
+            })
+        "
         @show="(t) => run(() => show(t))"
         @batch="(id) => run(() => filterBatch(id))"
       />
       <div v-if="drawer" class="shade" @click.self="drawer = ''">
-        <div class="drawer" role="dialog">
+        <AgentChat
+          v-if="drawer === 'detail' && current && chatting"
+          :key="current.id"
+          :focus="chatIndex"
+          :task="current"
+          :owner="current.owner === board.user"
+          @close="chatting = false"
+          @changed="run(refresh)"
+          @open="(id) => run(() => openRelated(id))"
+        />
+        <div
+          class="drawer"
+          :class="{ alongside: chatting && drawer === 'detail' }"
+          role="dialog"
+        >
           <div class="head row between">
             <h2>
               {{
@@ -786,7 +827,16 @@ async function readPR() {
                           : "任务详情"
               }}
             </h2>
-            <button class="ghost" @click="drawer = ''"><X :size="18" /></button>
+            <button
+              v-if="drawer === 'detail'"
+              style="margin-left: auto; margin-right: 12px; color: var(--p)"
+              @click="chatting ? (chatting = false) : openChat()"
+            >
+              <MessageSquare :size="15" /> Agent 对话
+            </button>
+            <button class="ghost" aria-label="关闭窗口" @click="drawer = ''">
+              <X :size="18" />
+            </button>
           </div>
           <RoutineManager
             v-if="drawer === 'routines'"
@@ -1234,6 +1284,9 @@ npm start</pre>
                   手动刷新用例 · 确认新版后更新固定任务
                 </p>
                 <p>{{ current.goal }}</p>
+                <p v-if="current.instruction">
+                  追加要求 · {{ current.instruction }}
+                </p>
                 <details
                   v-for="(s, index) in current.scenarios"
                   :key="index"
@@ -1258,6 +1311,7 @@ npm start</pre>
                   部署版本未核实
                 </p>
                 <FollowUp
+                  @chat="openChat"
                   :key="current.id"
                   :task="current"
                   :owner="current.owner === board.user"
@@ -1301,10 +1355,8 @@ npm start</pre>
                   v-for="(c, i) in current.report?.cases"
                   :key="i"
                 >
-                  <b class="grow">{{ c.name }}</b>{{
-                    labels[c.status] || c.status
-                  }}
-                  · {{ c.attempts }} 次
+                  <b class="grow">{{ c.name }}</b>原始执行 ·
+                  {{ labels[c.status] || c.status }} · {{ c.attempts }} 次
                   {{ c.reason }}
                 </div>
                 <button
@@ -1452,6 +1504,20 @@ npm start</pre>
   </div>
 </template>
 <style scoped>
+@media (min-width: 901px) {
+  .drawer.alongside {
+    right: 415px;
+    width: min(585px, calc(100% - 415px));
+  }
+}
+@media (max-width: 900px) {
+  .shade :deep(.chat) {
+    width: 100%;
+  }
+  .drawer.alongside {
+    visibility: hidden;
+  }
+}
 .team {
   background: #fafafb;
   min-height: 100vh;
@@ -1477,8 +1543,11 @@ npm start</pre>
   color: #14825f;
   background: #e5f8ef;
 }
-.dashboard :deep(.pill.failed),
 .dashboard :deep(.pill.blocked) {
+  background: #fff2ce;
+  color: #96620b;
+}
+.dashboard :deep(.pill.failed) {
   color: #d43845;
   background: #ffebee;
 }

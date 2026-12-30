@@ -6,6 +6,7 @@ import SkipDialog from "./SkipDialog.vue";
 import type { Task } from "./client";
 const props = defineProps<{ task: Task; owner: boolean }>();
 const emit = defineEmits<{
+  chat: [index: number];
   open: [id: string];
   resolve: [action: string, index: number, note: string];
 }>();
@@ -17,7 +18,8 @@ const canAct = computed(
   () =>
     props.owner &&
     !props.task.parentId &&
-    ["partial", "blocked", "failed"].includes(props.task.status),
+    (["partial", "blocked", "failed"].includes(props.task.status) ||
+      (props.task.status === "completed" && !!props.task.remaining)),
 );
 const activity: Record<string, string> = {
   queued: "补测排队中",
@@ -59,7 +61,7 @@ function confirmSkip(note: string) {
     v-if="items.length"
     :open="canAct || task.status === 'completed' || !!task.parentId"
   >
-    <summary>{{ left ? "待补充 " + left + " 项" : "补测与跳过记录" }}</summary>
+    <summary>{{ left ? "待处理 " + left + " 项" : "补测与跳过记录" }}</summary>
     <div v-if="left" class="guide">
       <b>这些场景还没测完</b>
       <p v-if="task.parentId">返回原任务，补充缺少的信息或跳过这项。</p>
@@ -77,10 +79,24 @@ function confirmSkip(note: string) {
     </div>
     <article v-for="(item, i) in items" :key="i">
       <b>{{ item.name }}</b>
-      <p v-if="item.expected"><span>要验证什么</span>{{ item.expected }}</p>
+      <button class="ghost quick" @click="emit('chat', i)">
+        与 Agent 沟通
+      </button>
+      <p v-if="item.original" class="tip">
+        原用例{{ item.original === "blocked" ? "未完成" : "验证失败" }} ·
+        {{ item.needs }}。{{
+          item.original === "failed"
+            ? "跳过或仅验证加载会保留原失败。"
+            : "补测或跳过后更新此项。 "
+        }}
+      </p>
+      <p v-if="item.expected && !item.original">
+        <span>要验证什么</span>{{ item.expected }}
+      </p>
       <details
         v-if="
           item.needs &&
+          !item.original &&
           !final(item.result) &&
           !item.active &&
           !discoveryItem(task, item)
@@ -158,11 +174,13 @@ function confirmSkip(note: string) {
               @click="emit('resolve', 'supplement', i, '')"
             >
               {{
-                discoveryItem(task, item)
-                  ? "生成角色补测用例"
-                  : item.childId
-                    ? "重新自动查找"
-                    : "让 Agent 自动查找"
+                item.original
+                  ? "重测原用例"
+                  : discoveryItem(task, item)
+                    ? "生成角色补测用例"
+                    : item.childId
+                      ? "重新自动查找"
+                      : "让 Agent 自动查找"
               }}
             </button>
             <button @click="selected = i">跳过此项</button>

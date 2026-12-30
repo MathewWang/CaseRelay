@@ -105,7 +105,8 @@ export function createSteps(r, { browser, sessions, base, dir, save }) {
       res.error =
         e.name === "TimeoutError" ? "等待目标或页面超时 · " + c.label : msg;
       res.category =
-        e.name === "TimeoutError" && ["see", "absent"].includes(c.action)
+        ["see", "absent", "open", "reload"].includes(c.action) &&
+        e.cause !== "data-policy"
           ? "页面验证未通过"
           : "浏览器操作失败";
       if (e.cause === "data-policy" || runtime.data?.wrote) {

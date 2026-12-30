@@ -29,3 +29,26 @@ export function replayPlan(source, task, env, versions, blind) {
     changes: source.changes || [],
   };
 }
+
+import { groupCases, setupFor } from "./cases.js";
+export function caseRetry(source, task, env, versions, blind) {
+  assert(
+    source?.end && !source.dataPlan && !source.demo && !source.retry,
+    "本机没有可复用的原用例，请补充目标重新生成",
+  );
+  const group = groupCases(source.plan)[task.retryIndex];
+  assert(
+    group &&
+      ["blocked", "failed"].includes(source.cases?.[task.retryIndex]?.status),
+    "找不到对应的原用例",
+  );
+  const plan = [
+    ...setupFor(source, group),
+    ...source.plan.slice(group.start, group.end),
+  ].map((s) => ({ ...s, caseName: group.name }));
+  return {
+    ...replayPlan({ ...source, plan }, task, env, versions, blind),
+    summary: "仅重测原用例及其必要前置步骤 · " + group.name,
+    pending: [],
+  };
+}

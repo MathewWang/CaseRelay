@@ -180,7 +180,7 @@ try {
   );
   await toggle.uncheck();
   assert.equal(await page.getByLabel(/测试数据构造说明/).count(), 0);
-  await page.locator(".drawer .head button").click();
+  await page.locator(".drawer .head button[aria-label='关闭窗口']").click();
   for (const write of [true, false]) {
     await page.getByText("新建任务", { exact: true }).click();
     await regression.click();
@@ -191,11 +191,11 @@ try {
     await page.getByText(/方案未通过步骤校验/).waitFor();
     assert.equal(regressions.at(-1).pr, 0);
     assert.equal(!!regressions.at(-1).dataPlan, write);
-    await page.locator(".drawer .head button").click();
+    await page.locator(".drawer .head button[aria-label='关闭窗口']").click();
   }
   await page.getByText("固定常用测试任务").click();
   await page.getByText("使用首页 Feed 示例").waitFor();
-  await page.locator(".drawer .head button").click();
+  await page.locator(".drawer .head button[aria-label='关闭窗口']").click();
 
   await page.getByRole("button", { name: "管理固定任务" }).click();
   for (const text of ["新建固定任务", "使用首页 Feed 示例", "保存固定任务"])
@@ -207,7 +207,7 @@ try {
   assert.equal(routine.title, "例行首页 Feed 回归");
   assert.equal(routine.device, "test");
   assert.deepEqual(routine.sites, ["web"]);
-  await page.locator(".drawer .head button").click();
+  await page.locator(".drawer .head button[aria-label='关闭窗口']").click();
 
   await page.getByRole("button", { name: "管理固定任务" }).click();
   await page.getByText("补充场景", { exact: true }).click();
@@ -258,7 +258,7 @@ try {
   assert.equal(append.scenario.title, "修改后的场景");
   assert.equal(append.id, "feed");
   assert.ok(!JSON.stringify(append).includes("data:image"));
-  await page.locator(".drawer .head button").click();
+  await page.locator(".drawer .head button[aria-label='关闭窗口']").click();
   const shelf = page.locator(".shelf");
   await shelf.getByTitle("搜索固定任务").click();
   await shelf.locator("input").fill("unmatched");
@@ -266,7 +266,7 @@ try {
   await shelf.locator("input").fill("feed");
   for (const label of ["生成用例"]) {
     await shelf.getByTitle(label, { exact: true }).click();
-    await page.locator(".drawer .head button").click();
+    await page.locator(".drawer .head button[aria-label='关闭窗口']").click();
   }
   assert.deepEqual(
     triggers.map((t) => [t.id, t.refresh]),

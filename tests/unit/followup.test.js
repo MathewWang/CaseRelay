@@ -73,3 +73,79 @@ test("only test tasks count toward the dashboard limit; plans stay on the shelf"
     "review",
   );
 });
+
+import { present, actionable } from "../../cloud/followup.mjs";
+import { clean, brief, eventFor } from "../../cloud/conversation.mjs";
+test("historical blocked cases stay actionable independently of completed follow-ups", () => {
+  const t = {
+    status: "completed",
+    hasIssues: true,
+    report: {
+      pending: [{ result: "skipped" }, { result: "passed" }],
+      cases: [{ status: "blocked", name: "web" }, { status: "passed" }],
+    },
+  };
+  const v = present(t);
+  assert.equal(v.hasFailure, false);
+  assert.equal(v.remaining, 1);
+  assert.equal(v.status, "blocked");
+  assert.equal(t.report.pending.length, 2);
+  const p = actionable(t);
+  Object.assign(p.report.pending[2], { active: true, childId: "x" });
+  const done = settle(p, { id: "x", itemIndex: 2, status: "passed" });
+  assert.equal(done.status, "completed");
+  assert.equal(done.hasIssues, false);
+  assert.equal(done.progress, "通过 3 条 · 跳过 1 项");
+  assert.equal(done.report.cases[0].status, "blocked");
+  p.report.cases[0].status = "failed";
+  assert.equal(
+    present(
+      settle(p, { id: "x", itemIndex: 2, status: "passed", loadScope: "web" }),
+    ).status,
+    "failed",
+  );
+});
+test("chat context excludes secrets and hidden inputs", () => {
+  const t = {
+    status: "blocked",
+    goal: "密码：example",
+    report: { inputs: [{ value: "private" }], error: "token=abc" },
+  };
+  assert.doesNotMatch(brief(t), /private|example|abc/);
+  assert.doesNotMatch(eventFor(t).text, /example/);
+  assert.doesNotMatch(
+    clean("test@example.com https://example.com/"),
+    /example/,
+  );
+});
+
+import { executeCases } from "../../src/runner/cases.js";
+test("live skip stops only the matching case and never skips self-created data", async () => {
+  for (const dataPlan of ["", "protected"]) {
+    const run = {
+      goal: "test",
+      dataPlan,
+      results: [],
+      plan: [
+        { caseName: "A", action: "open" },
+        { caseName: "A", action: "see" },
+        { caseName: "B", action: "open" },
+        { caseName: "B", action: "see" },
+      ],
+    };
+    await executeCases(run, {
+      prepare: async () => ({}),
+      closePages: async () => {},
+      save: () => {},
+      step: async (_, c) => {
+        if (c.caseName === "A") run.skipCase = run.liveCase;
+        return { ok: true };
+      },
+    });
+    assert.deepEqual(
+      run.cases.map((g) => g.status),
+      [dataPlan ? "passed" : "skipped", "passed"],
+    );
+    assert.equal(run.status, dataPlan ? "passed" : "completed");
+  }
+});

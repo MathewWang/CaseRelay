@@ -82,7 +82,7 @@ try {
   console.log(run.cases.map((g) => [g.name, g.status, g.attempts.length]));
   assert.deepEqual(
     run.cases.map((g) => g.status),
-    ["passed", "failed", "blocked", "passed", "passed"],
+    ["passed", "blocked", "blocked", "passed", "passed"],
   );
   assert.deepEqual(
     run.cases.map((g) => g.attempts.length),
@@ -107,7 +107,8 @@ try {
   assert.equal(retry.cases.length, 1);
   assert.equal(retry.cases[0].name, "E");
   assert.equal(retry.parentId, run.id);
-  assert.equal(old.status, "failed");
+  assert.equal(old.status, "blocked");
+  assert.match(old.cases[1].reason, /匹配到/);
   assert.equal(load, before + 1);
   console.log("Single-case retest and isolated evidence passed");
 } finally {

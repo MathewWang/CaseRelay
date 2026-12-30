@@ -180,6 +180,16 @@ export async function readClick(locator, target) {
     )
       return "";
     if (
+      target === "Discover" &&
+      ctrl.matches("a[href]") &&
+      ctrl.closest("nav,aside,header,[role=navigation]") &&
+      ctrl.pathname === "/" &&
+      !ctrl.search &&
+      !ctrl.hash &&
+      !ctrl.target
+    )
+      return "filter";
+    if (
       ctrl.matches("[role=tab],[role=option]") &&
       !ctrl.closest("tr,[role=row],article")
     )

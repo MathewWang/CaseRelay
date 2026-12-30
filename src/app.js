@@ -106,6 +106,7 @@ export function createApp({ port, dir, provider = codex, origin, consent }) {
     consent,
   });
   attachWorker(app, {
+    resolve,
     slots,
     dir,
     store,

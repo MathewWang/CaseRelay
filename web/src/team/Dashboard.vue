@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import {
+  MessageSquare,
   Layers,
   Monitor,
   Plus,
   RefreshCw,
-  ChevronRight,
   Eye,
   ShieldAlert,
   Search,
@@ -38,6 +38,7 @@ defineEmits<{
   create: [];
   manage: [create: boolean];
   trigger: [action: string, id: string];
+  chat: [task: Task];
   show: [task: Task];
   batch: [id: string];
   review: [start: boolean];
@@ -60,10 +61,10 @@ const filters = [
     test: (t: Task) => t.status === "review" || t.followUp === "review",
   },
   {
-    title: "失败或阻塞",
-    short: "失败或阻塞",
+    title: "测试失败",
+    short: "测试失败",
     icon: ShieldAlert,
-    test: (t: Task) => t.hasIssues || ["blocked", "failed"].includes(t.status),
+    test: (t: Task) => t.hasFailure || t.status === "failed",
   },
   {
     short: "需我处理",
@@ -72,7 +73,11 @@ const filters = [
       !t.parentId &&
       (t.remaining || t.status === "blocked"),
   },
-  { short: "已阻塞", test: (t: Task) => t.status === "blocked" },
+  {
+    short: "需处理",
+    test: (t: Task) =>
+      !!t.remaining || t.status === "blocked" || t.status === "partial",
+  },
   {
     short: "已确认",
     test: (t: Task) => t.status === "confirmed" || t.followUp === "confirmed",
@@ -83,7 +88,7 @@ const counts = computed(() =>
   filters.map((f) => props.board.tasks.filter(f.test).length),
 );
 const tabs = computed(() => {
-  const visible = [0, 2, 5];
+  const visible = [0, 2, 3, 5];
   if (counts.value[6]) visible.splice(2, 0, 6);
   if (counts.value[4]) visible.push(4);
   if (!visible.includes(selected.value)) visible.push(selected.value);
@@ -283,9 +288,7 @@ function title(t: Task) {
             </td>
             <td>
               <span class="pill" :class="t.status">{{
-                t.status === "partial"
-                  ? "部分已测 · 待补充"
-                  : labels[t.status] || t.status
+                t.status === "partial" ? "需处理" : labels[t.status] || t.status
               }}</span>
             </td>
             <td>
@@ -296,7 +299,16 @@ function title(t: Task) {
               </div>
             </td>
             <td>{{ stamp(t.created) }}</td>
-            <td><ChevronRight :size="16" /></td>
+            <td>
+              <button
+                class="ghost chat-link"
+                title="Agent 对话"
+                :aria-label="'Agent 对话 · ' + t.title"
+                @click.stop="$emit('chat', t)"
+              >
+                <MessageSquare :size="16" />
+              </button>
+            </td>
           </tr>
         </tbody>
       </table>

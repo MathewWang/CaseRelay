@@ -1,3 +1,4 @@
+import { clean, brief, eventFor } from "./conversation.mjs";
 import { discoveryItem } from "../src/domain/discovery.js";
 import {
   appendScenario,
@@ -7,6 +8,8 @@ import {
   runnerWork,
 } from "./review.mjs";
 import {
+  actionable,
+  present,
   taskFilter,
   loadScope,
   followUpStatus,
@@ -61,7 +64,15 @@ function record(pk, sk, value, previous) {
   }
   return item;
 }
-async function put(pk, sk, value, previous, parentChange, routineChange) {
+async function put(
+  pk,
+  sk,
+  value,
+  previous,
+  parentChange,
+  routineChange,
+  message,
+) {
   const item = record(pk, sk, value, previous);
   if (pk === "tasks") {
     const Key = key("queue/" + value.device, sk);
@@ -109,6 +120,18 @@ async function put(pk, sk, value, previous, parentChange, routineChange) {
           parentChange.old,
         ),
       });
+    const event = message || eventFor(value, previous, parentChange?.next);
+    if (event) {
+      const at = Date.now(),
+        id = at + "-" + randomUUID();
+      TransactItems.push({
+        Put: record("chat/" + (value.parentId || value.id), id, {
+          ...event,
+          id,
+          at,
+        }),
+      });
+    }
     const partition = "routines/" + value.owner;
     if (
       value.routineId &&
@@ -214,7 +237,7 @@ const statuses = {
   queued: ["planning", "blocked"],
   planning: ["review", "blocked"],
   approved: ["running", "blocked"],
-  running: ["running", "passed", "failed", "blocked", "partial"],
+  running: ["running", "passed", "failed", "blocked", "partial", "completed"],
 };
 const publicDevice = ({ digest, ...d }) => d;
 const evidenceKey = (id, n) => "evidence/" + id + "/" + n + ".png";
@@ -246,28 +269,21 @@ async function team(user, name, b) {
         routines: templates.filter((r) => !scope || projectKey(r) === scope),
         devices: devices.map(publicDevice),
         routinePlans,
-        tasks: tasks.map(
-          ({
-            report,
-            planInputs,
-            legacySteps,
-            baseInputs,
-            scenarios,
-            ...task
-          }) => ({
-            ...task,
-            followUp: followUpStatus(report),
-            ...(!task.parentId &&
-            ["partial", "failed", "blocked"].includes(task.status)
-              ? {
-                  remaining: unresolved({ report }),
-                  ...(task.status === "partial"
-                    ? { progress: summarize({ ...task, report }).progress }
-                    : {}),
-                }
-              : {}),
-          }),
-        ),
+        tasks: tasks
+          .map(present)
+          .map(
+            ({
+              report,
+              planInputs,
+              legacySteps,
+              baseInputs,
+              scenarios,
+              ...task
+            }) => ({
+              ...task,
+              followUp: followUpStatus(report),
+            }),
+          ),
       };
     }
     case "register": {
@@ -321,14 +337,14 @@ async function team(user, name, b) {
         old &&
           old.owner === user &&
           !old.parentId &&
-          ["partial", "failed", "blocked"].includes(old.status),
+          ["partial", "failed", "blocked", "completed"].includes(old.status),
         "当前任务不可补测",
       );
-      const next = structuredClone(old);
+      const next = structuredClone(actionable(old));
       next.report ??= {};
       const items = (next.report.pending ??= []);
       const item = items[b.index];
-      const note = short(b.note);
+      const note = clean(b.note, 180);
       if (b.action === "finish") {
         check(!items.some((i) => i.active), "请先完成或取消正在进行的补测");
         check(note, "请填写结束原因");
@@ -356,6 +372,7 @@ async function team(user, name, b) {
           const task = {
             id,
             parentId: old.id,
+            retryIndex: !note ? item.caseIndex : undefined,
             loadScope: loadScope(old, item, note),
             discovery: !note && discoveryItem(old, item),
             dataPlan: old.dataPlan,
@@ -401,8 +418,11 @@ async function team(user, name, b) {
         Object.assign(item, { result: "skipped", note });
       }
       const updated = summarize(next);
-      await put("tasks", old.id, updated, old);
-      return updated;
+      await put("tasks", old.id, updated, old, undefined, undefined, {
+        role: "user",
+        text: clean("跳过 · " + (item?.name || "剩余项") + " · " + note),
+      });
+      return present(updated);
     }
     case "replay": {
       const old = await get("tasks", b.id);
@@ -717,14 +737,145 @@ async function team(user, name, b) {
       );
       return task;
     }
+    case "messages":
+    case "ask":
+    case "revisePlan":
+    case "skipLive":
+    case "remember": {
+      const t = await get("tasks", b.id);
+      check(t, "任务不存在");
+      const root = t.parentId || t.id,
+        pk = "chat/" + root;
+      if (b.action === "messages") return (await list(pk, 100)).reverse();
+      check(t.owner === user, "只有发起人可以操作");
+      const text = clean(b.text, 600);
+      check(text, "请输入内容");
+      const at = Date.now(),
+        id = at + "-" + randomUUID(),
+        msg = { role: "user", id, at, text, taskId: t.id };
+      if (b.action === "ask") {
+        const device = await get("devices", t.device);
+        check(device?.owner === user, "设备已断开");
+        if (Number.isInteger(b.focus)) {
+          const item = present(t).report?.pending?.[b.focus];
+          if (item) {
+            msg.index = b.focus;
+            msg.text = clean(item.name, 100) + " · " + text;
+          }
+        }
+        const queued = {
+          ...msg,
+          root,
+          device: t.device,
+          projectId: t.projectId,
+        };
+        await db.send(
+          new TransactWriteItemsCommand({
+            TransactItems: [
+              { Put: record(pk, id, { ...msg, pending: true }) },
+              { Put: record("questions/" + t.device, id, queued) },
+            ],
+          }),
+        );
+        return { id };
+      }
+      check(text.length <= 180, "操作说明最多 180 字");
+      if (b.action === "remember") {
+        const routine = t.routineId && (await get(routines, t.routineId));
+        check(
+          routine && routine.revision === t.revision,
+          "请从最新固定任务中保存规则",
+        );
+        const goal = routine.goal + "。" + text;
+        check(goal.length <= 180, "合并后超过 180 字，请在固定任务中精简目标");
+        const next = {
+          ...routine,
+          revision: randomUUID(),
+          goal,
+          confirmedId: undefined,
+          draftId: undefined,
+          sourceId: undefined,
+          reuseId: undefined,
+          generated: undefined,
+        };
+        await db.send(
+          new TransactWriteItemsCommand({
+            TransactItems: [
+              { Put: record(routines, routine.id, next, routine) },
+              {
+                Put: record(pk, id, {
+                  ...msg,
+                  text: "已保存到固定任务，下一次重新生成用例 · " + text,
+                }),
+              },
+            ],
+          }),
+        );
+        return {};
+      }
+      if (b.action === "skipLive") {
+        check(
+          !t.parentId &&
+            !t.dataPlan &&
+            t.status === "running" &&
+            t.liveCase &&
+            t.liveCase === b.liveCase &&
+            !t.skipCase,
+          "用例已切换或无法跳过，请刷新",
+        );
+        await put(
+          "tasks",
+          t.id,
+          { ...t, skipCase: t.liveCase },
+          t,
+          undefined,
+          undefined,
+          { ...msg, text: "请求在安全步骤间跳过当前用例 · " + text },
+        );
+        return {};
+      }
+      check(
+        ["planning", "queued", "review"].includes(t.status) &&
+          !t.sourceId &&
+          !t.reuseId &&
+          !t.dataPlan &&
+          !t.scenarios?.length,
+        "当前方案无法直接修改",
+      );
+      const instruction = [t.instruction, text].filter(Boolean).join("；");
+      check(instruction.length <= 600, "补充要求过长");
+      await put(
+        "tasks",
+        t.id,
+        {
+          ...t,
+          status: "queued",
+          report: undefined,
+          loadScope: undefined,
+          discovery: false,
+          instruction,
+          updated: at,
+          progress: "已补充要求，等待重新生成",
+        },
+        t,
+        undefined,
+        undefined,
+        { ...msg, text: "调整用例 · " + text },
+      );
+      return {};
+    }
     case "detail": {
       const task = await get("tasks", b.id);
       check(task, "任务不存在");
-      return task;
+      return present(task);
     }
     case "confirm":
     case "approve": {
       const task = await get("tasks", b.id);
+      check(
+        !task?.instruction || task.instruction === b.instruction,
+        "用例已更新，请重新查看",
+      );
       check(task?.owner === user);
       let next;
       try {
@@ -935,7 +1086,21 @@ async function runner(token, b) {
           return runnerWork(task);
         }),
       );
-      return { tasks: work.filter(Boolean) };
+      let question;
+      if (b.chat) {
+        const [q] = await list("questions/" + d.id, 1, true);
+        if (q) {
+          const t = await get("tasks", q.taskId);
+          if (t?.owner === d.owner && t.device === d.id) {
+            const history = (await list("chat/" + q.root, 12))
+              .reverse()
+              .filter((m) => m.at < q.at)
+              .map((m) => [m.role, m.text]);
+            question = { ...q, history, context: brief(present(t)) };
+          }
+        }
+      }
+      return { tasks: work.filter(Boolean), question };
     }
     if (Date.now() - d.seen > 45000)
       await put("devices", d.id, { ...d, seen: Date.now() }, d);
@@ -948,6 +1113,37 @@ async function runner(token, b) {
   }
   const task = await get("tasks", b.id);
   check(task && task.device === d.id);
+  if (b.action === "answer") {
+    const inbox = "questions/" + d.id,
+      q = await get(inbox, b.questionId);
+    check(q && q.taskId === task.id && task.owner === d.owner);
+    const pk = "chat/" + q.root,
+      old = await get(pk, q.id);
+    check(old?.pending);
+    const at = Date.now(),
+      id = at + "-" + randomUUID();
+    await db.send(
+      new TransactWriteItemsCommand({
+        TransactItems: [
+          { Delete: { TableName, Key: key(inbox, q.id) } },
+          { Put: record(pk, q.id, { ...old, pending: false }, old) },
+          {
+            Put: record(pk, id, {
+              id,
+              at,
+              role: "agent",
+              text: clean(b.text, 1400),
+              agent: clean(b.agent, 40),
+              taskId: task.id,
+              replyTo: q.id,
+              index: q.index,
+            }),
+          },
+        ],
+      }),
+    );
+    return {};
+  }
   if (b.action === "image") {
     check(
       task.status === "running" &&
@@ -974,8 +1170,15 @@ async function runner(token, b) {
     b.action === "update" && statuses[task.status]?.includes(b.status),
     "任务已更新",
   );
+  check(
+    (task.instruction || "") === (b.instruction || ""),
+    "要求已变更，请重新领取",
+  );
   const updated = {
     ...task,
+    liveCase: b.status === "running" ? short(b.liveCase) : undefined,
+    skipCase:
+      b.liveCase && task.skipCase === b.liveCase ? task.skipCase : undefined,
     status: b.status,
     updated: Date.now(),
     progress: short(b.progress),

@@ -86,6 +86,12 @@ export type Task = {
   followUp?: string;
   finishNote?: string;
   hasIssues?: boolean;
+  hasFailure?: boolean;
+  hasBlock?: boolean;
+  liveCase?: string;
+  skipCase?: string;
+  reuseId?: string;
+  instruction?: string;
   remaining?: number;
   routineId?: string;
   sourceId?: string;
@@ -117,6 +123,9 @@ export type Task = {
       needs: string;
       expected?: string;
       result?: string;
+      caseIndex?: number;
+      original?: string;
+      limited?: boolean;
       childId?: string;
       active?: boolean;
       note?: string;

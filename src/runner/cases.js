@@ -8,6 +8,8 @@ export async function executeCases(r, { prepare, closePages, step, save }) {
     status: "idle",
   }));
   for (const [index, g] of r.cases.entries()) {
+    r.liveCase = index + 1 + " · " + g.name;
+    const skip = () => !r.dataPlan && r.skipCase === r.liveCase;
     const setup = setupFor(r, g);
     const body = r.plan.slice(g.start, g.end);
     const independent = !r.goal || ["open", "reload"].includes(body[0].action);
@@ -31,6 +33,7 @@ export async function executeCases(r, { prepare, closePages, step, save }) {
           await closePages(runtime);
           runtime = await prepare();
           for (const c of setup) {
+            if (skip()) break;
             const out = await step(runtime, c, phase + " · 前置");
             attempt.setup.push(out);
             if (!out.ok) break;
@@ -38,6 +41,7 @@ export async function executeCases(r, { prepare, closePages, step, save }) {
         }
         if (attempt.setup.every((s) => s.ok)) {
           for (const c of body) {
+            if (skip()) break;
             const out = await step(runtime, c, phase);
             attempt.results.push(out);
             save();
@@ -53,6 +57,11 @@ export async function executeCases(r, { prepare, closePages, step, save }) {
           r.error = g.reason;
           break;
         }
+        if (skip() && attempt.results.length < body.length) {
+          g.status = attempt.status = "skipped";
+          g.reason = "发起人跳过剩余步骤";
+          break;
+        }
         const setupFailed = attempt.setup.some((s) => !s.ok);
         const ok = !setupFailed && attempt.results.every((s) => s.ok);
         attempt.status = ok ? "passed" : setupFailed ? "blocked" : "failed";
@@ -61,7 +70,16 @@ export async function executeCases(r, { prepare, closePages, step, save }) {
             !ok && g.attempts.some((a) => a.status === "blocked")
               ? "blocked"
               : attempt.status;
-          if (g.status === "blocked")
+          const error = attempt.results.find((s) => !s.ok);
+          if (
+            g.status === "failed" &&
+            error?.category === "浏览器操作失败" &&
+            r.goal &&
+            !r.demo
+          ) {
+            g.status = "blocked";
+            g.reason = error.error || "浏览器未能完成操作";
+          } else if (g.status === "blocked")
             g.reason = "前置操作未完成，未取得三次有效失败";
           break;
         }
@@ -79,11 +97,15 @@ export async function executeCases(r, { prepare, closePages, step, save }) {
       );
     save();
   }
+  delete r.liveCase;
+  delete r.skipCase;
   r.status = r.cases.some((g) => g.status === "failed")
     ? "failed"
     : r.cases.some((g) => g.status === "blocked")
       ? "blocked"
       : r.pending?.length
         ? "partial"
-        : "passed";
+        : r.cases.some((g) => g.status === "skipped")
+          ? "completed"
+          : "passed";
 }
