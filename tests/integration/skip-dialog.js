@@ -10,7 +10,13 @@ const task = {
   created: Date.now(),
   report: {
     pending: [
-      { name: "[P0] 四级多选联动及跨日期回收指标重算" },
+      {
+        name: "[P0] 四级多选联动及跨日期回收指标重算",
+        needs: "请提供可用账号选项",
+        expected: "筛选后指标更新",
+        result: "blocked",
+        childId: "old",
+      },
       { name: "[P1] 取消父级选择与平台切换重置" },
     ],
   },
@@ -44,6 +50,33 @@ try {
   });
   await page.goto(origin);
   await page.getByText(task.title, { exact: true }).click();
+  await page.getByText("还缺什么").waitFor();
+  await page.getByText("上次补测未能执行").waitFor();
+  await page.getByText("补充信息", { exact: true }).first().click();
+  const generate = page.getByText("生成补测用例", { exact: true });
+  assert(await generate.isDisabled());
+  await page
+    .getByLabel("怎么进入页面，看到什么算通过？")
+    .fill("  投放看板 → 选择测试账号  ");
+  await generate.click();
+  await page.getByText("补充信息", { exact: true }).first().waitFor();
+  assert.deepEqual(sent.pop(), {
+    action: "supplement",
+    id: "trial",
+    index: 0,
+    note: "投放看板 → 选择测试账号",
+  });
+  await page.getByText("让 Agent 自动查找", { exact: true }).click();
+  await page.getByText("补充信息", { exact: true }).first().waitFor();
+  await page.waitForFunction(
+    () => !document.querySelector(".drawer .body")?.inert,
+  );
+  assert.deepEqual(sent.pop(), {
+    action: "supplement",
+    id: "trial",
+    index: 1,
+    note: "",
+  });
   const modal = page.locator("dialog");
   const open = () =>
     page.getByText("跳过此项", { exact: true }).first().click();

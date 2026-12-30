@@ -141,6 +141,7 @@ try {
     if (path === "/" || /^\/assets\/[\w.-]+$/.test(path))
       return route.fulfill({
         path: "dist" + (path === "/" ? "/index.html" : path),
+        headers: { "Content-Security-Policy": "img-src 'self' blob:" },
       });
     return route.abort();
   });
@@ -210,14 +211,44 @@ try {
 
   await page.getByRole("button", { name: "管理固定任务" }).click();
   await page.getByText("补充场景", { exact: true }).click();
-  await page
-    .locator("input[type=file]")
-    .setInputFiles({
-      name: "case.png",
-      mimeType: "image/png",
-      buffer: await page.screenshot(),
-    });
-  await page.getByAltText("反馈截图预览").waitFor();
+  await page.locator("input[type=file]").setInputFiles({
+    name: "case.png",
+    mimeType: "image/png",
+    buffer: await page.screenshot(),
+  });
+  const preview = page.getByAltText("反馈截图预览");
+  await preview.waitFor();
+  assert.ok(
+    await preview.evaluate(async (img) => {
+      await img.decode();
+      return img.naturalWidth > 0;
+    }),
+  );
+  await page.getByLabel("移除截图").click();
+  await page.evaluate(async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 456;
+    canvas.height = 123;
+    const transfer = new DataTransfer();
+    transfer.items.add(
+      new File(
+        [await new Promise((resolve) => canvas.toBlob(resolve))],
+        "paste.png",
+        { type: "image/png" },
+      ),
+    );
+    window.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData: transfer }),
+    );
+  });
+  await preview.waitFor();
+  assert.deepEqual(
+    await preview.evaluate(async (img) => {
+      await img.decode();
+      return [img.naturalWidth, img.naturalHeight];
+    }),
+    [456, 123],
+  );
   await page.getByText("AI 提取场景", { exact: true }).click();
   assert.equal(await page.getByLabel("场景名称").inputValue(), "编辑冲突");
   await page.getByLabel("场景名称").fill("修改后的场景");

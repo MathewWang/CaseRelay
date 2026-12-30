@@ -11,6 +11,16 @@ const note = ref(""),
   image = ref(""),
   busy = ref(""),
   error = ref("");
+const preview = ref("");
+function clearImage() {
+  if (preview.value) URL.revokeObjectURL(preview.value);
+  preview.value = "";
+  image.value = "";
+}
+function previewFailed() {
+  clearImage();
+  error.value = "截图预览失败，请重新粘贴或选择图片文件。";
+}
 const draft = ref<Scenario>();
 const fields = {
   symptom: "实际异常",
@@ -41,8 +51,8 @@ async function act(label: string, fn: () => Promise<void>) {
   }
 }
 function load(file?: File) {
-  if (!file) return;
-  image.value = "";
+  if (!file || busy.value) return;
+  clearImage();
   return act("正在处理截图", async () => {
     if (
       !["image/png", "image/jpeg", "image/webp"].includes(file.type) ||
@@ -63,6 +73,12 @@ function load(file?: File) {
       ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
       const data = canvas.toDataURL("image/jpeg", 0.88);
       if (data.length > 4194327) throw Error("截图过大，请裁剪后重试");
+      const raw = atob(data.split(",")[1]);
+      preview.value = URL.createObjectURL(
+        new Blob([Uint8Array.from(raw, (c) => c.charCodeAt(0))], {
+          type: "image/jpeg",
+        }),
+      );
       image.value = data;
     } finally {
       bitmap.close();
@@ -76,7 +92,10 @@ function paste(e: ClipboardEvent) {
   load(file);
 }
 onMounted(() => window.addEventListener("paste", paste));
-onUnmounted(() => window.removeEventListener("paste", paste));
+onUnmounted(() => {
+  window.removeEventListener("paste", paste);
+  clearImage();
+});
 async function analyze() {
   draft.value = await props.analyze(props.routine, note.value, image.value);
 }
@@ -110,11 +129,11 @@ async function save() {
             "
         /></label>
         <div v-if="image" class="preview">
-          <img :src="image" alt="反馈截图预览" /><button
-            type="button"
-            aria-label="移除截图"
-            @click="image = ''"
-          >
+          <img
+            :src="preview"
+            @error="previewFailed"
+            alt="反馈截图预览"
+          /><button type="button" aria-label="移除截图" @click="clearImage">
             <X :size="15" />
           </button>
         </div>
