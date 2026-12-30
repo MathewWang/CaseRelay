@@ -36,11 +36,24 @@ try {
   await page.context().grantPermissions(["local-network-access"], { origin });
   await page.addInitScript(() => {
     sessionStorage.setItem("caserelay-id", "test");
-    sessionStorage.setItem("caserelay-session", "test");
   });
+  let authorizations = 0,
+    expired = false;
   await page.route("**/*", async (route) => {
     const path = new URL(route.request().url()).pathname;
+    if (path === "/pair/authorize") authorizations++;
+    if (path === "/github" && expired) {
+      expired = false;
+      return route.fulfill({
+        status: 401,
+        json: { error: "expired" },
+        headers: { "access-control-allow-origin": origin },
+      });
+    }
     const responses = {
+      "/pair/ready": { ready: true },
+      "/pair/authorize": { code: "test" },
+      "/pair/redeem": { key: "test" },
       "/config.json": { api: origin },
       "/team":
         path === "/team" && route.request().postDataJSON().action === "detail"
@@ -71,6 +84,14 @@ try {
   const rows = page.locator(".pr-option");
   await rows.first().waitFor();
   assert.equal(await rows.count(), refs.length);
+  assert.equal(authorizations, 1);
+  assert.equal(await page.getByPlaceholder("PR 编号").inputValue(), "42");
+  expired = true;
+  await page.getByText("读取 PR", { exact: true }).click();
+  await rows.first().waitFor();
+  assert.equal(authorizations, 2);
+  assert.equal(await page.locator(".body textarea").inputValue(), blocked.goal);
+  assert.equal(await page.getByPlaceholder("PR 编号").inputValue(), "42");
   for (const width of [1280, 585, 390, 320]) {
     await page.setViewportSize({ width, height: 800 });
     assert.equal(

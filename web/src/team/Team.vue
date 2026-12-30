@@ -139,6 +139,7 @@ watch(selected, () => {
   pr.value = "";
   blind.value = !d?.repo;
   refs.value = [];
+  prMessage.value = "";
 });
 async function run(fn: () => Promise<void>) {
   if (busy.value) return;
@@ -309,6 +310,7 @@ function openTask() {
   pr.value = "";
   goal.value = "";
   refs.value = [];
+  prMessage.value = "";
   sites.value = device.value?.sites.slice() || [];
   blind.value = !device.value?.repo;
   drawer.value = "task";
@@ -373,11 +375,50 @@ async function image(index: number) {
       }),
     );
 }
+const prMessage = ref("");
+const canReadPR = computed(
+  () =>
+    !!local.value && !!attached.value && attached.value === device.value?.id,
+);
 async function readPR() {
-  refs.value = await localCall<string[]>("github", {
-    mode: "pr",
-    projectId: device.value?.projectId || local.value?.id,
-  });
+  const target = device.value;
+  if (!target) return;
+  prMessage.value = "";
+  refs.value = [];
+  try {
+    if (!local.value) {
+      await openRunner();
+      if (terminal.value) return;
+      if (setupError.value) throw Error(setupError.value);
+    }
+    if (!canReadPR.value)
+      throw Error(
+        "执行项目在另一台设备上。请在该设备上读取 PR，或直接输入编号。",
+      );
+    const fetchRefs = () =>
+      localCall<string[]>("github", {
+        mode: "pr",
+        projectId: target.projectId || local.value?.id,
+      });
+    let list;
+    try {
+      list = await fetchRefs();
+    } catch (e) {
+      if (local.value) throw e;
+      // A runner restart can invalidate the session while the drawer is open.
+      await openRunner();
+      if (terminal.value) return;
+      if (!canReadPR.value)
+        throw Error(setupError.value || "请在项目绑定的电脑上读取 PR。");
+      list = await fetchRefs();
+    }
+    if (selected.value !== target.key) return;
+    refs.value = list;
+    if (!list.length)
+      prMessage.value = "仓库暂无可选择的 PR，也可以直接输入编号。";
+  } catch (e) {
+    prMessage.value = (e as Error).message;
+  }
 }
 </script>
 <template>
@@ -720,14 +761,32 @@ npm start</pre>
               </div>
               <template v-if="!blind"
                 ><label
-                  >{{ device?.repo
-                  }}<input v-model="pr" placeholder="PR 编号" /></label
-                ><button
-                  v-if="local && attached === device?.id"
+                  >{{ device?.repo }}<input v-model="pr" placeholder="PR 编号"
+                /></label>
+                <label v-if="terminal"
+                  >输入 Runner 终端显示的一次性配对码<input
+                    v-model="code"
+                    autocomplete="off"
+                /></label>
+                <button
+                  :disabled="busy || (terminal && !code.trim())"
                   @click="run(readPR)"
                 >
-                  读取 PR
+                  {{ terminal ? "确认并读取 PR" : "读取 PR" }}
                 </button>
+                <p v-if="connecting" class="hint">
+                  请在电脑上确认连接，授权后会自动读取 PR。
+                </p>
+                <p v-else-if="prMessage" class="hint" role="status">
+                  {{ prMessage }}
+                </p>
+                <small v-else-if="!local && !terminal"
+                  >读取列表需要连接本机 Agent。点击「读取
+                  PR」即可授权，或直接填写编号。</small
+                >
+                <small v-else-if="local && !canReadPR"
+                  >请在项目绑定的电脑上读取列表，或直接填写编号。</small
+                >
                 <div
                   v-if="pullRequests.length"
                   class="pr-list"
