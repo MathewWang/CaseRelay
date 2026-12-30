@@ -8,6 +8,7 @@ import {
   LogOut,
   RefreshCw,
   ChevronRight,
+  Check,
   Users,
   GitPullRequest,
   Eye,
@@ -52,6 +53,13 @@ const selected = ref(""),
   blind = ref(false),
   sites = ref<string[]>([]),
   refs = ref<string[]>([]);
+const pullRequests = computed(() =>
+  refs.value.map((raw) => {
+    const [number, ...title] = raw.split(" ");
+    return { number, title: title.join(" ") };
+  }),
+);
+const selectedPR = computed(() => "#" + pr.value.trim().replace(/^#/, ""));
 const targets = computed(() =>
   mine.value.flatMap((d) =>
     (d.projects || [d]).map((p) => ({
@@ -507,8 +515,9 @@ async function readPR() {
                     :key="t.key"
                     class="row"
                   >
-                    <span class="grow">{{ t.project }}</span
-                    ><small>{{ projectStatus(d, t.projectId) }}</small>
+                    <span class="grow">{{ t.project }}</span><small>{{
+                      projectStatus(d, t.projectId)
+                    }}</small>
                   </p>
                 </div>
                 <button @click="run(() => revoke(d.id))">解除设备</button>
@@ -696,15 +705,28 @@ npm start</pre>
                 >
                   读取 PR
                 </button>
-                <button
-                  class="item"
-                  v-for="r in refs"
-                  :key="r"
-                  @click="pr = r.split(' ')[0]"
+                <div
+                  v-if="pullRequests.length"
+                  class="pr-list"
+                  role="group"
+                  aria-label="选择一个 PR"
                 >
-                  {{ r }}
-                </button></template
-              >
+                  <button
+                    v-for="item in pullRequests"
+                    :key="item.number"
+                    class="pr-option"
+                    :aria-pressed="selectedPR === item.number"
+                    @click="pr = item.number"
+                  >
+                    <span class="pr-number">{{ item.number }}</span>
+                    <span class="pr-title">{{ item.title }}</span>
+                    <Check
+                      v-if="selectedPR === item.number"
+                      :size="16"
+                      aria-hidden="true"
+                    />
+                  </button></div
+              ></template>
               <p v-else class="hint">
                 无需目标。对当前页面生成可见文字和刷新检查，不点击或提交表单。
               </p>
@@ -866,8 +888,56 @@ npm start</pre>
 .body img {
   max-width: 100%;
 }
-.body button.item {
+.pr-list {
+  margin-top: 10px;
+  max-height: min(42vh, 360px);
+  overflow-y: auto;
+  border: 1px solid var(--l);
+  border-radius: 10px;
+}
+.pr-option {
   width: 100%;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) 16px;
+  align-items: start;
   text-align: left;
+  padding: 11px 12px;
+  border: 0;
+  border-radius: 0;
+  font-weight: 400;
+}
+.pr-option + .pr-option {
+  border-top: 1px solid var(--l);
+}
+.pr-number {
+  color: #5740c9;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.pr-title {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.pr-option[aria-pressed="true"] {
+  background: #f1eeff;
+  box-shadow: inset 3px 0 var(--p);
+}
+.pr-option svg {
+  color: var(--p);
+  margin-top: 3px;
+}
+.pr-option:focus-visible {
+  outline: 2px solid var(--p);
+  outline-offset: -2px;
+}
+@media (max-width: 480px) {
+  .pr-option {
+    grid-template-columns: minmax(0, 1fr) 16px;
+    row-gap: 3px;
+  }
+  .pr-title {
+    grid-row: 2;
+    grid-column: 1/-1;
+  }
 }
 </style>
