@@ -1,5 +1,14 @@
 AWSTemplateFormatVersion: '2010-09-09'
-Description: CaseRelay single-user console. No user data is stored on AWS.
+Description: CaseRelay static console
+Parameters:
+  DomainName:
+    Type: String
+    Default: ''
+  CertificateArn:
+    Type: String
+    Default: ''
+Conditions:
+  CustomDomain: !Not [!Equals [!Ref DomainName, '']]
 Resources:
   Site:
     Type: AWS::S3::Bucket
@@ -36,6 +45,13 @@ Resources:
     Type: AWS::CloudFront::Distribution
     Properties:
       DistributionConfig:
+        Aliases: !If [CustomDomain, [!Ref DomainName], !Ref 'AWS::NoValue']
+        ViewerCertificate: !If
+          - CustomDomain
+          - AcmCertificateArn: !Ref CertificateArn
+            SslSupportMethod: sni-only
+            MinimumProtocolVersion: TLSv1.2_2021
+          - CloudFrontDefaultCertificate: true
         Enabled: true
         DefaultRootObject: index.html
         PriceClass: PriceClass_100
@@ -70,4 +86,6 @@ Outputs:
   Bucket:
     Value: !Ref Site
   Origin:
+    Value: !If [CustomDomain, !Sub 'https://${DomainName}', !Sub 'https://${Console.DomainName}']
+  DistributionOrigin:
     Value: !Sub 'https://${Console.DomainName}'

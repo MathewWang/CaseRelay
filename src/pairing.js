@@ -1,3 +1,4 @@
+import { isConsoleOrigin } from "./domain/origin.js";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import { assert } from "./domain/validation.js";
@@ -6,10 +7,7 @@ export function consoleOrigin(dir) {
   const file = dir + "/console.json";
   if (!fs.existsSync(file)) return "";
   const { origin } = JSON.parse(fs.readFileSync(file));
-  assert(
-    /^https:\/\/d[a-z0-9]+\.cloudfront\.net$/.test(origin),
-    "无效的云端地址",
-  );
+  assert(isConsoleOrigin(origin), "无效的云端地址");
   return origin;
 }
 export function attachPairing(app, { base, dir, origin = consoleOrigin(dir) }) {

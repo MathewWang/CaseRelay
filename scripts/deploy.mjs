@@ -1,3 +1,4 @@
+import { isConsoleOrigin } from "../src/domain/origin.js";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 const stack = process.env.CASERELAY_STACK || "caserelay-mvp";
@@ -8,6 +9,15 @@ function aws(...args) {
     stdio: ["ignore", "pipe", "inherit"],
   }).trim();
 }
+const { CASERELAY_DOMAIN: domain, CASERELAY_CERTIFICATE: certificate } =
+  process.env;
+if (
+  (domain || certificate) &&
+  (!domain ||
+    !isConsoleOrigin("https://" + domain) ||
+    !certificate?.startsWith("arn:aws:acm:us-east-1:"))
+)
+  throw Error("Provide a DNS name and an issued us-east-1 ACM certificate ARN");
 const file = "infra/aws.yml";
 aws("cloudformation", "validate-template", "--template-body", "file://" + file);
 console.log("Deploying CaseRelay console", stack, region);
@@ -19,6 +29,13 @@ aws(
   "--stack-name",
   stack,
   "--no-fail-on-empty-changeset",
+  ...(domain
+    ? [
+        "--parameter-overrides",
+        "DomainName=" + domain,
+        "CertificateArn=" + certificate,
+      ]
+    : []),
   "--tags",
   "Application=CaseRelay",
 );
@@ -37,7 +54,7 @@ const outputs = JSON.parse(
 const { Bucket, Origin } = Object.fromEntries(
   outputs.map((o) => [o.OutputKey, o.OutputValue]),
 );
-if (!/^https:\/\/d[a-z0-9]+\.cloudfront\.net$/.test(Origin) || !Bucket)
+if (!isConsoleOrigin(Origin) || !Bucket)
   throw Error("Unexpected stack outputs");
 const dir = process.env.DATA_DIR || ".data";
 if (!process.argv.includes("--web-only"))

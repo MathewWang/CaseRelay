@@ -36,3 +36,15 @@ npm run member -- alice
 - 仅本机运行 Chrome、gh 和 Codex。设备主动请求云端，无需公网入站端口。站点会话、设备令牌、源文件和原始补丁不作为报告上传。模型仍会按配置收到相关上下文。目标、步骤、错误、分析可能含页面内容或输入值，请使用隔离环境和可共享数据。
 - 截图共享默认关闭。开启后每任务最多上传三张，每张最多 1,500,000 字节。私有截图桶配置 7 天生命周期，实际清理由 S3 异步完成。任务记录与本机数据不会同步过期。
 - 请求、存储、流量和成员数都会影响账单，没有硬性费用上限。停用时先停止设备，按需备份数据，核对栈的保留策略和非空桶，再由管理员清理资源。只关闭网页不会停止云端计费。
+
+## 自定义工作区域名
+
+保留现有 DNS 服务。在 us-east-1 申请覆盖目标主机名的 ACM 公有证书，使用 DNS 验证，保留验证 CNAME 以支持自动续期。证书签发后执行以下命令，将示例值替换为自己的域名和证书 ARN。
+
+```sh
+CASERELAY_DOMAIN=tests.example.com \
+CASERELAY_CERTIFICATE=arn:aws:acm:us-east-1:123456789012:certificate/example \
+npm run deploy:aws
+```
+
+等 CloudFront 部署完成，在 DNS 中为该子域名添加 CNAME，指向控制台栈输出 DistributionOrigin 去掉 https:// 的主机名。工作区 API 同时允许原始 CloudFront 地址和新域名。部署电脑重启 Runner 后使用新地址，其他电脑先断开原绑定，再运行 npm run connect -- https://tests.example.com 并重新启动和配对。每台 Runner 仅接受配置中的精确来源。浏览器登录状态按域名隔离，首次切换需要重新登录工作区。

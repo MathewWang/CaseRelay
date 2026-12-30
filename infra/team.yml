@@ -2,7 +2,7 @@ AWSTemplateFormatVersion: '2010-09-09'
 Description: CaseRelay invite-only shared workspace
 Parameters:
   ConsoleOrigin:
-    Type: String
+    Type: CommaDelimitedList
   Artifacts:
     Type: String
   ArtifactKey:
@@ -93,7 +93,7 @@ Resources:
       Name: !Ref AWS::StackName
       ProtocolType: HTTP
       CorsConfiguration:
-        AllowOrigins: [!Ref ConsoleOrigin]
+        AllowOrigins: !Ref ConsoleOrigin
         AllowMethods: [POST,OPTIONS]
         AllowHeaders: [authorization,content-type]
         MaxAge: 600

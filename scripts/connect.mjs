@@ -1,7 +1,7 @@
+import { isConsoleOrigin } from "../src/domain/origin.js";
 import fs from "node:fs";
-const origin = new URL(process.argv[2]).origin;
-if (!/^https:\/\/d[a-z0-9]+\.cloudfront\.net$/.test(origin))
-  throw Error("需要工作区的 CloudFront HTTPS 地址");
+const origin = process.argv[2]?.replace(/\/$/, "");
+if (!isConsoleOrigin(origin)) throw Error("需要工作区的 HTTPS 地址");
 const dir = process.env.DATA_DIR || ".data";
 const res = await fetch(origin + "/config.json", { redirect: "error" });
 if (!res.ok) throw Error("无法读取工作区配置");

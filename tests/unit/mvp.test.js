@@ -1,3 +1,4 @@
+import { isConsoleOrigin } from "../../src/domain/origin.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -57,7 +58,7 @@ test("blind checks constrain provider output, ignore stale labels and validate e
 test("invalid SDK adapters fail immediately", () =>
   assert.throws(() => defineProvider({})));
 test("cloud access requires trusted origin, one-time ticket and revocable local authorization", async (t) => {
-  const origin = "https://dexample.cloudfront.net",
+  const origin = "https://tests.example.com",
     host = "127.0.0.1:4317",
     base = "http://" + host;
   const app = createApp({ dir: tmp(t), port: 4317, origin });
@@ -85,4 +86,20 @@ test("cloud access requires trusted origin, one-time ticket and revocable local 
   assert.equal((await post(origin, "/pair/start", {}, key)).statusCode, 403);
   await post(base, "/pair/revoke");
   assert.equal((await post(origin, "/state", {}, key)).statusCode, 401);
+});
+
+test("workspace uses a single canonical HTTPS origin", () => {
+  assert.ok(isConsoleOrigin("https://tests.example.com"));
+  assert.ok(isConsoleOrigin("https://dexample.cloudfront.net"));
+  for (const origin of [
+    "http://tests.example.com",
+    "https://*.example.com",
+    "https://user@tests.example.com",
+    "https://tests.example.com:8888",
+    "https://tests.example.com/path",
+    "https://127.0.0.1",
+    "https://localhost",
+    "https://tests.example.com?x",
+  ])
+    assert.equal(isConsoleOrigin(origin), false);
 });

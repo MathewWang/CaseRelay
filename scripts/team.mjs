@@ -25,7 +25,7 @@ const outputs = (name) =>
       ),
     ).map((x) => [x.OutputKey, x.OutputValue]),
   );
-const { Bucket, Origin } = outputs(stack);
+const { Bucket, Origin, DistributionOrigin } = outputs(stack);
 const key = "infra/" + randomUUID() + ".zip";
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "caserelay-build-"));
 const file = dir + "/bundle.zip";
@@ -44,7 +44,8 @@ try {
     "--parameter-overrides",
     "Artifacts=" + Bucket,
     "ArtifactKey=" + key,
-    "ConsoleOrigin=" + Origin,
+    "ConsoleOrigin=" +
+      [...new Set([Origin, DistributionOrigin || Origin])].join(","),
     "--tags",
     "Application=CaseRelay",
   );
