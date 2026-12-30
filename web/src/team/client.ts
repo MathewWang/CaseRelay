@@ -38,6 +38,10 @@ export type Task = {
   created: number;
   goal: string;
   pr: number;
+  batch?: string;
+  by?: "merged" | "created";
+  day?: string;
+  total?: number;
   status: string;
   progress?: string;
   sites: string[];

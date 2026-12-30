@@ -37,6 +37,7 @@ try {
   await page.addInitScript(() => {
     sessionStorage.setItem("caserelay-id", "test");
   });
+  let submission;
   let authorizations = 0,
     expired = false;
   await page.route("**/*", async (route) => {
@@ -50,6 +51,13 @@ try {
         headers: { "access-control-allow-origin": origin },
       });
     }
+    if (
+      path === "/team" &&
+      route.request().postDataJSON().action === "createDay"
+    ) {
+      submission = route.request().postDataJSON();
+      return route.fulfill({ json: { batch: "trial" } });
+    }
     const responses = {
       "/pair/ready": { ready: true },
       "/pair/authorize": { code: "test" },
@@ -61,7 +69,11 @@ try {
           : { user: "member", devices: [device], tasks: [blocked] },
       "/team/project": { id: "default", name: "Sample" },
       "/team/wake": { device: "test" },
-      "/github": refs,
+      "/github": refs.map((r, i) => ({
+        number: Number(r.split(" ")[0].slice(1)),
+        title: r.slice(7),
+        at: i < 3 ? "2026-12-29T16:00:00Z" : "2026-12-29T15:59:59Z",
+      })),
     };
     if (Object.hasOwn(responses, path))
       return route.fulfill({
@@ -118,6 +130,19 @@ try {
       1,
     );
   }
+  const all = page.getByText("全选当天", { exact: true });
+  assert.equal(await all.count(), 2);
+  await all.first().click();
+  assert.equal(
+    await page.locator('.pr-option[aria-pressed="true"]').count(),
+    3,
+  );
+  await rows.nth(1).click();
+  await page.getByText("为 2 个 PR 生成用例", { exact: true }).click();
+  await page.getByText("返回全部任务", { exact: true }).waitFor();
+  assert.deepEqual(submission.numbers, [10079, 10077]);
+  assert.equal(submission.day, "2026-12-30");
+  assert.equal(submission.by, "merged");
   console.log(
     "PR layout and selection passed at 1280, 585, 390 and 320 pixels",
   );

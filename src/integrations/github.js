@@ -1,3 +1,4 @@
+import { datedPulls } from "./pr-days.js";
 import { assert } from "../domain/validation.js";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -76,6 +77,7 @@ export async function changes(repo, selection, read = github) {
 export async function listRefs({ state }, d) {
   let repo = state.env.repo;
   assert(repo, "请先配置仓库");
+  if (d.mode === "dated") return datedPulls(repo, d, github);
   let tags = d.mode === "tag";
   if (!tags && d.number) {
     assert(Number.isSafeInteger(d.number) && d.number > 0);

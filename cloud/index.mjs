@@ -66,15 +66,20 @@ async function put(pk, sk, value, previous) {
     );
   } else await db.send(new PutItemCommand(item));
 }
-async function list(pk, limit = 100, oldest = false) {
+async function list(pk, limit = 100, oldest = false, prefix = "") {
   const result = [];
   let cursor;
   do {
     const page = await db.send(
       new QueryCommand({
         TableName,
-        KeyConditionExpression: "pk=:pk",
-        ExpressionAttributeValues: { ":pk": { S: pk } },
+        KeyConditionExpression: prefix
+          ? "pk=:pk AND begins_with(sk,:prefix)"
+          : "pk=:pk",
+        ExpressionAttributeValues: {
+          ":pk": { S: pk },
+          ...(prefix ? { ":prefix": { S: prefix } } : {}),
+        },
         Limit: limit - result.length,
         ScanIndexForward: oldest,
         ExclusiveStartKey: cursor,
@@ -105,11 +110,14 @@ const evidenceKey = (id, n) => "evidence/" + id + "/" + n + ".png";
 async function team(user, name, b) {
   switch (b.action) {
     case "list":
+      check(!b.batch || /^\d{13}-[a-f0-9]{24}$/.test(b.batch));
       return {
         user,
         name,
         devices: (await list("devices")).map(publicDevice),
-        tasks: (await list("tasks")).map(({ report, ...task }) => task),
+        tasks: (await list("tasks", b.batch ? 10000 : 100, false, b.batch)).map(
+          ({ report, ...task }) => task,
+        ),
       };
     case "register": {
       const token = randomBytes(32).toString("hex");
@@ -136,6 +144,7 @@ async function team(user, name, b) {
       );
       return {};
     }
+    case "createDay":
     case "create": {
       const d = await get("devices", b.device);
       check(d && d.owner === user);
@@ -150,10 +159,9 @@ async function team(user, name, b) {
       );
       const sites = target.sites.filter((k) => b.sites?.includes(k));
       check(sites.length, "请选择站点");
-      const id = Date.now() + "-" + randomUUID();
-      const task = {
+      const makeTask = (pr, id, created) => ({
         id,
-        created: Date.now(),
+        created,
         owner: user,
         name,
         device: d.id,
@@ -164,7 +172,83 @@ async function team(user, name, b) {
         goal: short(b.goal),
         title: target.project + " · " + (pr ? "PR #" + pr : "盲测回归"),
         status: "queued",
-      };
+      });
+      if (b.action === "createDay") {
+        const { day, by, numbers, created, nonce, offset, total } = b;
+        check(
+          target.repo &&
+            /^\d{4}-\d{2}-\d{2}$/.test(day) &&
+            ["created", "merged"].includes(by),
+          "请选择 PR 日期",
+        );
+        check(
+          Number.isSafeInteger(created) &&
+            Math.abs(Date.now() - created) < 86400000 &&
+            /^[a-f0-9-]{36}$/.test(nonce),
+        );
+        check(
+          Array.isArray(numbers) &&
+            numbers.length > 0 &&
+            numbers.length <= 50 &&
+            new Set(numbers).size === numbers.length &&
+            numbers.every((n) => Number.isSafeInteger(n) && n > 0),
+        );
+        check(
+          Number.isInteger(offset) &&
+            offset >= 0 &&
+            Number.isInteger(total) &&
+            total <= 10000 &&
+            offset + numbers.length <= total,
+        );
+        const batch =
+          created +
+          "-" +
+          hash(
+            JSON.stringify([user, d.id, target.projectId, day, by, nonce]),
+          ).slice(0, 24);
+        const items = numbers.map((number, i) => {
+          const id = batch + String(offset + i).padStart(12, "0");
+          return {
+            ...makeTask(number, id, created),
+            batch,
+            day,
+            by,
+            total,
+            title: target.project + " · " + day + " · PR #" + number,
+          };
+        });
+        const writes = items.flatMap((t) =>
+          [
+            ["tasks", t],
+            [
+              "queue/" + d.id,
+              { id: t.id, projectId: t.projectId, status: t.status },
+            ],
+          ].map(([pk, data]) => ({
+            Put: {
+              TableName,
+              Item: { ...key(pk, t.id), data: { S: JSON.stringify(data) } },
+              ConditionExpression: "attribute_not_exists(sk)",
+            },
+          })),
+        );
+        try {
+          await db.send(
+            new TransactWriteItemsCommand({
+              TransactItems: writes,
+              ClientRequestToken: hash(JSON.stringify(items)).slice(0, 36),
+            }),
+          );
+        } catch (e) {
+          // A lost response may have committed the entire chunk. Never overwrite a running task.
+          const saved = await get("tasks", items[0].id);
+          if (!saved || saved.batch !== batch || saved.pr !== items[0].pr)
+            throw e;
+        }
+        return { batch };
+      }
+      const id = Date.now() + "-" + randomUUID();
+      const task = makeTask(pr, id, Date.now());
       await put("tasks", id, task);
       return task;
     }
