@@ -113,3 +113,38 @@ test("Chrome staged review matches creation, disables heating and refuses a chan
   );
   assert.deepEqual(events, ["generate", "create", "approved", "private"]);
 });
+
+test("role limit blocks before avatar generation and reports quota instead of login", async (t) => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  t.after(() => browser.close());
+  const web = await browser.newPage(),
+    admin = await browser.newPage();
+  const env = {
+    web: "https://web.invalid/create?tab=single",
+    admin: "https://admin.invalid/",
+  };
+  await web.route("**/*", (route) =>
+    route.fulfill({
+      contentType: "text/html; charset=utf-8",
+      body: `<div aria-hidden="true">${form}</div><div role="alertdialog" aria-label="Unlock more role cards">You’ve reached your limit of 3 characters. Upgrade your plan to create more.<button>Upgrade</button></div>`,
+    }),
+  );
+  await admin.route("**/*", (route) =>
+    route.fulfill({ contentType: "text/html; charset=utf-8", body: list }),
+  );
+  const r = {
+    plan: scriptPlan(),
+    dataPlan: scriptRecipe,
+    env,
+    use: ["web", "admin"],
+    results: [],
+  };
+  await executeScriptReview(r, {
+    browser,
+    sessions: { openPages: async () => ({ web, admin }) },
+    save() {},
+  });
+  assert.equal(r.status, "blocked");
+  assert.match(r.error, /3 个角色的创建上限/);
+  assert.ok(r.results.slice(1).every((step) => step.skipped));
+});

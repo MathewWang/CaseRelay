@@ -25,6 +25,29 @@ function checkNew(s) {
     "必须是独立新建页",
   );
 }
+function blockers(web) {
+  return web.getByRole("alertdialog").or(web.getByRole("dialog"));
+}
+async function checkCreateAccess(web) {
+  const dialogs = blockers(web);
+  for (const dialog of await dialogs.all()) {
+    const text = await dialog.innerText();
+    const limit = text.match(
+      /reached (?:your|the) limit of (\d+) characters/i,
+    )?.[1];
+    protect(
+      !limit,
+      "Web 账号已达到 " +
+        limit +
+        " 个角色的创建上限。请换用有空余名额的测试账号，或手动释放测试名额后重试。",
+    );
+    protect(
+      !/Unlock more role cards/i.test(text),
+      "Web 账号暂无新建角色名额，请检查账号额度",
+    );
+    protect(false, "Web 新建页有弹窗，请在该账号中处理后重试");
+  }
+}
 export async function explore(s) {
   const { web, admin, urls } = s;
   await Promise.all([visit(web, urls.web), visit(admin, urls.admin)]);
@@ -40,9 +63,11 @@ export async function explore(s) {
     );
     await create.click();
   }
-  await title(web).waitFor();
+  await title(web).or(blockers(web)).first().waitFor();
+  await checkCreateAccess(web);
   await wait(900);
   checkNew(s);
+  await checkCreateAccess(web);
   protect(
     (await web.locator("form").count()) === 1 &&
       (await title(web).inputValue()) === "" &&
@@ -52,7 +77,16 @@ export async function explore(s) {
       !(await web.getByRole("dialog").count()),
     "新建表单非空或存在待恢复的草稿",
   );
-  await button(web, "Add avatar").waitFor();
+  const avatar = button(web, "Add avatar");
+  await avatar
+    .or(blockers(web))
+    .first()
+    .waitFor()
+    .catch(() =>
+      protect(false, "Web 新建页未找到添加头像入口，请检查页面语言和控件"),
+    );
+  await checkCreateAccess(web);
+  protect(await avatar.isVisible(), "Web 添加头像入口不可见");
   protect(
     await radio(web, "Public").isChecked(),
     "请确认使用公开提审的新建页面",
@@ -66,6 +100,7 @@ export async function generate(s) {
     "禁止重复生成",
   );
   const w = s.web;
+  await checkCreateAccess(w);
   await button(w, "Add avatar").click();
   const dialog = w.getByRole("dialog");
   await dialog
