@@ -407,6 +407,7 @@ export function attachWorker(
             caseLimit: task.batch || task.parentId ? 1 : 2,
             supplement: !!task.parentId,
             discovery: task.discovery,
+            loadScope: task.loadScope,
             originalSha: task.originalSha,
           });
         if (task.scenarios?.length)

@@ -50,24 +50,27 @@ try {
   });
   await page.goto(origin);
   await page.getByText(task.title, { exact: true }).click();
-  await page.getByText("还缺什么").waitFor();
+  await page.getByText("查看原来缺少的条件").waitFor();
   await page.getByText("上次补测未能执行").waitFor();
-  await page.getByText("补充信息", { exact: true }).first().click();
-  const generate = page.getByText("生成补测用例", { exact: true });
-  assert(await generate.isDisabled());
-  await page
-    .getByLabel("怎么进入页面，看到什么算通过？")
-    .fill("  投放看板 → 选择测试账号  ");
-  await generate.click();
-  await page.getByText("补充信息", { exact: true }).first().waitFor();
+  const editor = page.getByLabel("这次想怎么测？").first();
+  await page.getByText("只检查页面正常加载", { exact: true }).first().click();
+  assert.equal(await editor.inputValue(), "页面正常加载就行");
+  await editor.fill("  页面正常加载就行啊  ");
+  const responseLoad = page.waitForResponse(
+    (r) =>
+      r.url() === origin + "/team" &&
+      r.request().postDataJSON().action === "supplement",
+  );
+  await page.getByText("生成补测用例", { exact: true }).click();
+  await responseLoad;
   assert.deepEqual(sent.pop(), {
     action: "supplement",
     id: "trial",
     index: 0,
-    note: "投放看板 → 选择测试账号",
+    note: "页面正常加载就行啊",
   });
   await page.getByText("让 Agent 自动查找", { exact: true }).click();
-  await page.getByText("补充信息", { exact: true }).first().waitFor();
+
   await page.waitForFunction(
     () => !document.querySelector(".drawer .body")?.inert,
   );

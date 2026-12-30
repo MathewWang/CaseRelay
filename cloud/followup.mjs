@@ -41,6 +41,9 @@ export function settle(parent, child) {
     child.status === "partial"
       ? child.report?.pending?.[0]?.needs
       : child.progress;
+  if (child.loadScope)
+    item.note =
+      "仅检查页面加载，不核对数据准确性" + (item.note ? " · " + item.note : "");
   return summarize(next);
 }
 
@@ -110,4 +113,20 @@ export function followUpStatus(report) {
     "planning",
     "queued",
   ].find((status) => active.some((i) => i.result === status));
+}
+
+export function loadScope(task, item, note) {
+  const simple =
+    /^(?:我只想|只需|仅需|只要|只|仅)?(?:检查|验证|确认|看)?(?:各个|每个|这些|所有|各)?页面(?:能|可以|是否|可)?正常(?:加载|打开|显示)(?:就行了?|即可|就好|就可以了?)?[啊吧。！!]*$/.test(
+      note.replace(/\s/g, ""),
+    );
+  return !task.dataPlan && simple
+    ? [item.name, item.expected]
+        .map((t) =>
+          String(t || "")
+            .trim()
+            .slice(0, 160),
+        )
+        .join("。")
+    : undefined;
 }

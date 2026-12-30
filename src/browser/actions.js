@@ -1,3 +1,4 @@
+import { loaded, verifyLoaded } from "./page-load.js";
 import { discoveryStep } from "./discovery.js";
 import {
   dataContext,
@@ -35,6 +36,11 @@ export async function perform(page, c, url, state = dataContext()) {
     new URL(page.url()).origin === new URL(url).origin,
     "页面已离开测试站点",
   );
+  if (
+    action === "see" &&
+    (target === loaded || target.startsWith(loaded + " · "))
+  )
+    return verifyLoaded(page, target, url);
   if (await discoveryStep(page, c, state)) return;
   if (action === "menu") return visitMenu(page, target);
   if (action === "click") {

@@ -29,6 +29,12 @@ export async function menus(page) {
           return null;
         const label = n.getAttribute("aria-label") || n.innerText || "";
         return {
+          recordLink:
+            !!a &&
+            !!a.closest("nav,aside,[role=navigation]") &&
+            a.pathname === location.pathname &&
+            a.search === "?tab=paypal-recharges" &&
+            !a.hash,
           label,
           index,
           active: n.matches(
@@ -45,10 +51,10 @@ export async function menus(page) {
       (r) =>
         r.label &&
         r.label.length <= 48 &&
-        !unsafe.test(r.label) &&
+        (r.label === "支付记录" ? r.recordLink : !unsafe.test(r.label)) &&
         (!dangerous.test(r.label) ||
           readAction.test(r.label) ||
-          /审核管理|审核列表|审核中心/.test(r.label)),
+          /^(审核管理|审核列表|审核中心|支付记录)$/.test(r.label)),
     );
 }
 function score(label, goal) {
@@ -80,7 +86,11 @@ function score(label, goal) {
   return weight;
 }
 export async function visitMenu(page, label) {
-  const target = (await menus(page)).filter((x) => x.label === label);
+  let target = (await menus(page)).filter((x) => x.label === label);
+  for (let i = 0; i < 16 && !target.length; i++) {
+    await page.waitForTimeout(250);
+    target = (await menus(page)).filter((x) => x.label === label);
+  }
   if (target.length !== 1) throw Error("导航入口不可用或不唯一");
   if (target[0].active) return;
   await page.locator(selector).nth(target[0].index).click({ timeout: 3500 });

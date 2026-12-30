@@ -1,3 +1,4 @@
+import { loadPlan } from "../browser/page-load.js";
 import { discoveryPlan, isDiscoveryCheck } from "../browser/discovery.js";
 import { assert, short, selectedEnv, addresses } from "../domain/validation.js";
 import { loginGate } from "../browser/sessions.js";
@@ -65,6 +66,36 @@ export const planningRoutes = {
         diffs[0]?.sha === d.originalSha,
         "PR 已更新，请从原任务重新生成，避免合并不同版本的结果",
       );
+    if (d.supplement && d.loadScope && !d.dataPlan && !demo) {
+      const scope = d.loadScope;
+      const admin = /运营后台|管理后台|后台|\bopr\b|\badmin\b/i.test(scope),
+        web = /\bweb\b|前台/i.test(scope);
+      const selected = Object.fromEntries(
+        Object.entries(urls).filter(
+          ([site]) =>
+            admin === web || (admin ? site === "admin" : site === "web"),
+        ),
+      );
+      assert(Object.keys(selected).length, "原任务未选择对应站点");
+      const outline = blind
+        ? Object.fromEntries(Object.keys(selected).map((site) => [site, {}]))
+        : await sessions.inspect(selected, false, use, { loadOnly: true });
+      const steps = loadPlan(scope, outline, blind);
+      return {
+        steps,
+        summary:
+          "按补充要求，只检查下列页面能否正常加载。排除仅有导航、空白、持续加载和常见错误状态，不核对具体文案或数据准确性。" +
+          (steps.some((s) => s.action === "menu")
+            ? ""
+            : "本次仅覆盖站点起始页。"),
+        pending: [],
+        blind,
+        env,
+        versions,
+        use,
+        changes: diffs.map(({ patches, ...meta }) => meta),
+      };
+    }
     const goal = [
       ...diffs.map((p) => p.title),
       short(d.scope),

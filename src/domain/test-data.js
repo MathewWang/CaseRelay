@@ -30,7 +30,7 @@ export function checkDataPlan(steps, instructions) {
         protect(
           !dangerous.test(t) ||
             readAction.test(t) ||
-            /^(审核管理|审核列表|审核中心)$/.test(t),
+            /^(审核管理|审核列表|审核中心|支付记录)$/.test(t),
           "请使用只读菜单",
         );
       if (s.action === "enter")

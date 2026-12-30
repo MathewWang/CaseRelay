@@ -10,13 +10,7 @@ const emit = defineEmits<{
   resolve: [action: string, index: number, note: string];
 }>();
 const notes = ref<Record<number, string>>({});
-const editing = ref<number>();
-const example = (name: string) =>
-  /角色|发现页/.test(name)
-    ? "例：Web → 发现页 → 测试角色卡片。打开后应看到「开始聊天」。"
-    : /后台|Opr|管理|分析/.test(name)
-      ? "例：运营后台 → 用户管理。进入后应看到「用户 ID」列和搜索框。"
-      : "例：首页 → 活动列表 → 测试活动。打开后应看到「活动详情」。";
+const quick = "页面正常加载就行";
 const selected = ref<number>();
 const items = computed(() => props.task.report?.pending || []);
 const canAct = computed(
@@ -84,7 +78,7 @@ function confirmSkip(note: string) {
     <article v-for="(item, i) in items" :key="i">
       <b>{{ item.name }}</b>
       <p v-if="item.expected"><span>要验证什么</span>{{ item.expected }}</p>
-      <p
+      <details
         v-if="
           item.needs &&
           !final(item.result) &&
@@ -93,8 +87,9 @@ function confirmSkip(note: string) {
         "
         class="needs"
       >
-        <span>还缺什么</span>{{ item.needs }}
-      </p>
+        <summary>查看原来缺少的条件</summary>
+        {{ item.needs }}
+      </details>
       <strong v-if="item.result">{{
         item.active
           ? activity[item.result] || "补测进行中"
@@ -125,65 +120,54 @@ function confirmSkip(note: string) {
           </p>
           <button @click="selected = i">跳过此项</button>
         </template>
-        <template v-else-if="discoveryItem(task, item) && editing !== i">
-          <p>
-            无需提供角色名。补测会等待列表加载，打开一张角色卡片，核对详情链接、标题和简介。
+        <div v-else class="editor">
+          <label
+            >这次想怎么测？
+            <textarea
+              rows="2"
+              maxlength="160"
+              v-model="notes[i]"
+              placeholder="说一句就行，例如：页面正常加载就行"
+            ></textarea>
+          </label>
+          <button
+            v-if="!task.dataPlan"
+            class="quick"
+            type="button"
+            @click="notes[i] = quick"
+          >
+            只检查页面正常加载
+          </button>
+          <p class="tip" v-if="!task.dataPlan">
+            不用逐页填文案。仅检查加载时，会排除空白、持续加载和常见报错，不核对业务数据。
           </p>
+          <small
+            >说明对团队和本机 Agent 可见，请勿填写密码、验证码或密钥。</small
+          >
           <div class="row">
             <button
+              v-if="notes[i]?.trim()"
+              class="primary"
+              @click="emit('resolve', 'supplement', i, notes[i].trim())"
+            >
+              生成补测用例
+            </button>
+            <button
+              v-else
               class="primary"
               @click="emit('resolve', 'supplement', i, '')"
             >
-              生成角色补测用例
-            </button>
-            <button @click="editing = i">指定其他路径</button>
-            <button @click="selected = i">跳过此项</button>
-          </div>
-        </template>
-        <template v-else>
-          <p
-            class="tip"
-            v-if="item.result === 'blocked' || item.result === 'partial'"
-          >
-            建议补充页面入口和可见文字。若刚完成登录或准备好数据，也可让 Agent
-            重新查找。
-          </p>
-          <div v-if="editing !== i" class="row">
-            <button class="primary" @click="editing = i">补充信息</button>
-            <button @click="emit('resolve', 'supplement', i, '')">
-              {{ item.childId ? "重新自动查找" : "让 Agent 自动查找" }}
+              {{
+                discoveryItem(task, item)
+                  ? "生成角色补测用例"
+                  : item.childId
+                    ? "重新自动查找"
+                    : "让 Agent 自动查找"
+              }}
             </button>
             <button @click="selected = i">跳过此项</button>
           </div>
-          <div v-else class="editor">
-            <label
-              >怎么进入页面，看到什么算通过？
-              <textarea
-                rows="3"
-                maxlength="180"
-                v-model="notes[i]"
-                :placeholder="example(item.name)"
-              ></textarea>
-            </label>
-            <small
-              >填写你知道的部分即可。内容对团队和本机 Agent
-              可见，请勿填写密码、验证码或密钥。</small
-            >
-            <div class="row">
-              <button
-                class="primary"
-                :disabled="!notes[i]?.trim()"
-                @click="
-                  editing = undefined;
-                  emit('resolve', 'supplement', i, notes[i].trim());
-                "
-              >
-                生成补测用例
-              </button>
-              <button @click="editing = undefined">返回</button>
-            </div>
-          </div>
-        </template>
+        </div>
       </template>
     </article>
   </details>
@@ -256,7 +240,16 @@ article p span {
   margin-bottom: 3px;
   font-weight: 600;
 }
-article .needs span {
+article .needs {
+  margin: 8px 0;
+  font-size: 13px;
+}
+.quick {
+  color: var(--p);
+  height: auto;
+  white-space: normal;
+}
+article .needs summary {
   color: #965500;
 }
 article p {

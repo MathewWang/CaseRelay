@@ -8,6 +8,7 @@ import {
 } from "./review.mjs";
 import {
   taskFilter,
+  loadScope,
   followUpStatus,
   finalItem,
   unresolved,
@@ -355,6 +356,7 @@ async function team(user, name, b) {
           const task = {
             id,
             parentId: old.id,
+            loadScope: loadScope(old, item, note),
             discovery: !note && discoveryItem(old, item),
             dataPlan: old.dataPlan,
             readOnlyBlind:

@@ -3,7 +3,7 @@ import { waitForCards } from "./discovery.js";
 import { filterOptions } from "./filter-options.js";
 import { assert as ensure } from "../domain/validation.js";
 import { chromium } from "playwright-core";
-import { explore } from "../browser/navigation.js";
+import { menus, explore } from "../browser/navigation.js";
 export function loginGate(text) {
   return (
     /使用飞书登录|飞书扫码登录|Sign in with (Feishu|Lark)/i.test(text) &&
@@ -317,6 +317,22 @@ export function createSessions(vault, env = {}) {
           ) {
             await waitForCards(p).catch(() => {});
             await check(p);
+          }
+          if (options.loadOnly) {
+            await p
+              .locator(
+                "nav a[href],aside a[href],[role=navigation] a[href],[role=tab]",
+              )
+              .first()
+              .waitFor({ timeout: 4000 })
+              .catch(() => {});
+
+            outline[site] = {
+              entries: options.blind
+                ? []
+                : (await menus(p)).map((m) => m.label),
+            };
+            return;
           }
           let navigation;
           if (
