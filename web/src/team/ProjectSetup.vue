@@ -86,7 +86,7 @@ async function perform(action: string, site?: string) {
       <p><button class="primary">保存并继续</button></p>
     </form>
     <template v-else>
-      <h3>第 3 步 · 确认关联项目</h3>
+      <h3>{{ editable ? "第 3 步 · 确认关联项目" : "项目站点与登录会话" }}</h3>
       <button v-if="editable && !waiting" @click="editing = true">
         修改项目配置
       </button>

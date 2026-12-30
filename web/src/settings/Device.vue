@@ -29,7 +29,7 @@ onMounted(refresh);
     <button @click="panel = 'settings'">项目设置与站点登录</button>
     <p>{{ agent }}</p>
     <p>
-      测试在本机 Chrome 中串行执行。请保持 Runner
+      不同项目可在本机同时执行，同一项目依次执行。请保持 Runner
       运行。登录快照、用例和截图保存在这台设备。
     </p>
     <div v-if="cloud" class="hint">

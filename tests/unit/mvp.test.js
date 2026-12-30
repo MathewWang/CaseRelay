@@ -170,3 +170,86 @@ test("inline setup requires local consent and only returns project metadata", as
   );
   assert.equal((await post("/settings", config, key)).statusCode, 403);
 });
+
+test("one device keeps both project bindings and its limit after restart", async (t) => {
+  const dir = tmp(t),
+    origin = "https://team.example.com",
+    port = 14753;
+  fs.writeFileSync(
+    dir + "/team.json",
+    JSON.stringify({
+      origin,
+      api: "https://example.execute-api.us-east-2.amazonaws.com",
+    }),
+  );
+  const device = crypto.randomUUID(),
+    token = "a".repeat(64);
+  const configs = [];
+  t.mock.method(globalThis, "fetch", async (_url, opts) => {
+    const body = JSON.parse(opts.body);
+    assert.equal(body.device, device);
+    assert.equal(opts.headers.authorization, "Bearer " + token);
+    if (body.action === "configure") configs.push(body);
+    return Response.json({ tasks: [] });
+  });
+  async function connect() {
+    const app = createApp({ dir, port, origin, consent: async () => true });
+    let key = "";
+    const post = async (url, payload = {}) => {
+      const r = await app.inject({
+        method: "POST",
+        url,
+        payload,
+        headers: {
+          host: "127.0.0.1:" + port,
+          origin,
+          authorization: "Bearer " + key,
+        },
+      });
+      assert.equal(r.statusCode, 200, r.json().error);
+      return r.json();
+    };
+    const { code } = await post("/pair/authorize");
+    key = (await post("/pair/redeem", { code })).key;
+    return { app, post };
+  }
+  const { app, post } = await connect();
+  const setup = async (id, name) =>
+    post("/team/setup", {
+      projectId: id,
+      name,
+      web: "https://" + name + ".example.com",
+      admin: "",
+      repo: "team/" + name,
+    });
+  await setup("default", "alpha");
+  await post("/team/connect", {
+    projectId: "default",
+    device,
+    token,
+    images: true,
+  });
+  const { id } = await post("/team/create", { name: "beta" });
+  await setup(id, "beta");
+  await post("/team/connect", { projectId: id, device, images: false });
+  await post("/team/limit", { device, limit: 3 });
+  await app.close();
+  assert.equal(configs.length, 3);
+  assert.deepEqual(
+    configs.at(-1).projects.map((x) => x.repo),
+    ["team/alpha", "team/beta"],
+  );
+  assert.ok(!JSON.stringify(configs).includes("alpha.example.com"));
+  assert.deepEqual(
+    JSON.parse(fs.readFileSync(dir + "/binding.json")).projects.map(
+      (p) => p.images,
+    ),
+    [true, false],
+  );
+  const next = await connect();
+  const project = await next.post("/team/project", { projectId: id });
+  assert.equal(project.limit, 3);
+  assert.deepEqual(project.linked, ["default", id]);
+  assert.equal(project.name, "beta");
+  await next.app.close();
+});

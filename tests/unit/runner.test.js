@@ -93,3 +93,45 @@ test("timeout approvals respect queue order and prevent overlapping runs", async
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(started, [1, 2]);
 });
+
+test("different projects overlap, same project waits, lowering limits drains safely", async () => {
+  const { createSlots } = await import("../../src/runner/slots.js");
+  const slots = createSlots();
+  for (const invalid of [0, 1.2, 5, "2"])
+    assert.throws(() => slots.setLimit(invalid));
+  const runs = ["A", "A", "B", "C"].map((project, id) => ({
+    id,
+    project,
+    status: "queued",
+  }));
+  const started = [],
+    release = [];
+  const queue = createQueue({
+    slots,
+    allRuns: () => runs,
+    projectOf: (r) => r.project,
+    save() {},
+    execute: async (r) => {
+      started.push(r.id);
+      await new Promise((resolve) => (release[r.id] = resolve));
+      r.status = "passed";
+    },
+  });
+  const finish = async (id) => {
+    release[id]();
+    await new Promise((r) => setImmediate(r));
+  };
+  queue.tick();
+  assert.deepEqual(started, [0, 2]);
+  slots.setLimit(1);
+  await finish(0);
+  assert.deepEqual(started, [0, 2]);
+  await finish(2);
+  assert.deepEqual(started, [0, 2, 1]);
+  slots.setLimit(4);
+  queue.tick();
+  assert.deepEqual(started, [0, 2, 1, 3]);
+  await finish(1);
+  await finish(3);
+  assert.equal(slots.used, 0);
+});

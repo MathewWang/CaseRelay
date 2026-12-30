@@ -1,19 +1,35 @@
-export function createQueue({ allRuns, save, execute }) {
-  let busy = false;
-  async function pump() {
-    if (busy) return;
-    const r = allRuns()
-      .filter((r) => r.status === "queued")
-      .sort((a, b) => a.id - b.id)[0];
-    if (!r) return;
-    busy = true;
-    r.status = "running";
-    save();
+import { createSlots } from "./slots.js";
+export function createQueue({
+  allRuns,
+  save,
+  execute,
+  slots = createSlots(),
+  projectOf = () => "default",
+}) {
+  let stopped = false;
+  async function run(r, id) {
     try {
+      r.status = "running";
+      save();
       await execute(r);
+    } catch {
+      r.status = "blocked";
+      r.error = "执行中断";
+      r.end = Date.now();
+      save();
     } finally {
-      busy = false;
-      void pump();
+      slots.release(id);
+      pump();
+    }
+  }
+  function pump() {
+    if (stopped) return;
+    const pending = allRuns()
+      .filter((r) => r.status === "queued")
+      .sort((a, b) => a.id - b.id);
+    for (const r of pending) {
+      const id = projectOf(r);
+      if (slots.acquire(id)) void run(r, id);
     }
   }
   function tick() {
@@ -40,7 +56,10 @@ export function createQueue({ allRuns, save, execute }) {
     for (const r of allRuns()) r.analyzing = false;
     save();
     const timer = setInterval(tick, 1000);
-    return () => clearInterval(timer);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
   }
   return { tick, start };
 }

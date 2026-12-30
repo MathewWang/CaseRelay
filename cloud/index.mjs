@@ -50,7 +50,13 @@ async function put(pk, sk, value, previous) {
             TableName,
             Item: {
               ...Key,
-              data: { S: JSON.stringify({ id: sk, status: value.status }) },
+              data: {
+                S: JSON.stringify({
+                  id: sk,
+                  status: value.status,
+                  projectId: value.projectId,
+                }),
+              },
             },
           },
         }
@@ -60,7 +66,7 @@ async function put(pk, sk, value, previous) {
     );
   } else await db.send(new PutItemCommand(item));
 }
-async function list(pk, limit = 100) {
+async function list(pk, limit = 100, oldest = false) {
   const result = [];
   let cursor;
   do {
@@ -70,7 +76,7 @@ async function list(pk, limit = 100) {
         KeyConditionExpression: "pk=:pk",
         ExpressionAttributeValues: { ":pk": { S: pk } },
         Limit: limit - result.length,
-        ScanIndexForward: false,
+        ScanIndexForward: oldest,
         ExclusiveStartKey: cursor,
         ConsistentRead: true,
       }),
@@ -114,6 +120,7 @@ async function team(user, name, b) {
         project: short(b.project),
         repo: short(b.repo),
         sites: b.sites.filter((s) => ["admin", "web"].includes(s)),
+        ...(b.projectId ? { projectId: short(b.projectId) } : {}),
         digest: hash(token),
         seen: 0,
       };
@@ -132,12 +139,16 @@ async function team(user, name, b) {
     case "create": {
       const d = await get("devices", b.device);
       check(d && d.owner === user);
+      const target = b.projectId
+        ? (d.projects || [d]).find((p) => p.projectId === b.projectId)
+        : d;
+      check(target, "该设备未关联此项目");
       const pr = Number(b.pr || 0);
       check(
-        Number.isSafeInteger(pr) && pr >= 0 && (!pr || d.repo),
+        Number.isSafeInteger(pr) && pr >= 0 && (!pr || target.repo),
         "请输入有效 PR 编号",
       );
-      const sites = d.sites.filter((k) => b.sites?.includes(k));
+      const sites = target.sites.filter((k) => b.sites?.includes(k));
       check(sites.length, "请选择站点");
       const id = Date.now() + "-" + randomUUID();
       const task = {
@@ -146,11 +157,12 @@ async function team(user, name, b) {
         owner: user,
         name,
         device: d.id,
-        project: d.project,
+        project: target.project,
+        projectId: target.projectId,
         sites,
         pr,
         goal: short(b.goal),
-        title: d.project + " · " + (pr ? "PR #" + pr : "盲测回归"),
+        title: target.project + " · " + (pr ? "PR #" + pr : "盲测回归"),
         status: "queued",
       };
       await put("tasks", id, task);
@@ -194,7 +206,60 @@ async function team(user, name, b) {
 async function runner(token, b) {
   const d = await get("devices", b.device);
   check(d && typeof token === "string" && hash(token) === d.digest);
+  if (b.action === "configure") {
+    check(Number.isInteger(b.limit) && b.limit >= 1 && b.limit <= 4);
+    check(Array.isArray(b.projects) && b.projects.length);
+    const projects = b.projects.map((p) => {
+      check(/^(default|[a-f0-9-]{36})$/.test(p.projectId) && short(p.project));
+      const sites = ["web", "admin"].filter((k) => p.sites?.includes(k));
+      check(sites.length);
+      return {
+        projectId: p.projectId,
+        project: short(p.project),
+        sites,
+        repo: short(p.repo),
+      };
+    });
+    check(new Set(projects.map((p) => p.projectId)).size === projects.length);
+    check(
+      (d.projects || []).every((p) =>
+        projects.some((q) => q.projectId === p.projectId),
+      ),
+    );
+    const updated = {
+      ...d,
+      ...projects[0],
+      projects,
+      limit: b.limit,
+      seen: Date.now(),
+    };
+    await put("devices", d.id, updated, d);
+    return { device: publicDevice(updated) };
+  }
   if (b.action === "poll") {
+    if (b.multi) {
+      const used =
+        Number.isInteger(b.used) && b.used >= 0 && b.used <= 4 ? b.used : 0;
+      if (Date.now() - d.seen > 45000 || d.used !== used)
+        await put("devices", d.id, { ...d, used, seen: Date.now() }, d);
+      const tasks = await list("queue/" + d.id, 10000, true);
+      const rank = { running: 0, planning: 1, approved: 2, queued: 3 };
+      const picked = new Map();
+      for (const t of tasks.sort((a, b) => rank[a.status] - rank[b.status])) {
+        const pid = t.projectId || d.projectId || "default";
+        if (!picked.has(pid)) picked.set(pid, t);
+        if (picked.size === 4) break;
+      }
+      const work = await Promise.all(
+        [...picked.values()].map(async (t) => {
+          const task = await get("tasks", t.id);
+          if (!task || !statuses[task.status]) return null;
+          const { report, ...rest } = task;
+          return rest;
+        }),
+      );
+      return { tasks: work.filter(Boolean) };
+    }
     if (Date.now() - d.seen > 45000)
       await put("devices", d.id, { ...d, seen: Date.now() }, d);
     const tasks = (await list("queue/" + d.id)).reverse();

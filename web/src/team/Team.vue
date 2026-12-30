@@ -52,7 +52,58 @@ const selected = ref(""),
   blind = ref(false),
   sites = ref<string[]>([]),
   refs = ref<string[]>([]);
-const device = computed(() => mine.value.find((d) => d.id === selected.value));
+const targets = computed(() =>
+  mine.value.flatMap((d) =>
+    (d.projects || [d]).map((p) => ({
+      ...d,
+      ...p,
+      key: d.id + "/" + (p.projectId || ""),
+    })),
+  ),
+);
+const device = computed(() =>
+  targets.value.find((t) => t.key === selected.value),
+);
+const linked = computed(() => !!local.value?.linked?.includes(local.value.id));
+const limit = ref(2),
+  creating = ref(false),
+  newName = ref("");
+watch(local, (p) => {
+  if (p) {
+    limit.value = p.limit || 2;
+    screens.value = false;
+  }
+});
+function projectStatus(d: Device, projectId?: string) {
+  const tasks = board.value.tasks.filter(
+    (t) => t.device === d.id && (t.projectId || d.projectId) === projectId,
+  );
+  const pending = tasks.filter((t) =>
+    ["queued", "approved"].includes(t.status),
+  ).length;
+  const current = tasks.find((t) => ["planning", "running"].includes(t.status));
+  return (
+    [current ? labels[current.status] : "", pending ? pending + " 项排队" : ""]
+      .filter(Boolean)
+      .join(" · ") ||
+    (tasks.some((t) => t.status === "review") ? "待确认" : "空闲")
+  );
+}
+async function addProject() {
+  if (!newName.value.trim()) throw Error("请填写项目名称");
+  local.value = await localCall<Project>("team/create", {
+    name: newName.value.trim(),
+  });
+  localStorage.setItem("relayProject", local.value.id);
+  newName.value = "";
+  creating.value = false;
+}
+async function setLimit() {
+  await localCall("team/limit", { device: attached.value, limit: limit.value });
+  local.value!.limit = limit.value;
+  await refresh();
+}
+
 const labels: Record<string, string> = {
   queued: "等待设备",
   planning: "生成中",
@@ -97,8 +148,10 @@ async function refresh() {
   board.value = await team<Board>("list");
   if (!device.value)
     selected.value =
-      mine.value.find((d) => d.id === attached.value)?.id ||
-      mine.value[0]?.id ||
+      targets.value.find(
+        (t) => t.id === attached.value && t.projectId === local.value?.id,
+      )?.key ||
+      targets.value[0]?.key ||
       "";
   const id = current.value?.id;
   if (drawer.value === "detail" && id) {
@@ -200,33 +253,44 @@ async function bind() {
   const keys = (["web", "admin"] as const).filter((k) => p.env[k]);
   if (!keys.length)
     throw Error("请在本机项目设置中保存网站地址并重新打开设备页");
-  const result = await team<{ token: string; device: Device }>("register", {
-    project: p.name,
-    repo: p.env.repo,
-    sites: keys,
-  });
+  const existing = attached.value;
+  if (existing && !mine.value.some((d) => d.id === existing))
+    throw Error("本机已关联其他账号，请先断开原连接");
+  const result = existing
+    ? null
+    : await team<{ token: string; device: Device }>("register", {
+        project: p.name,
+        repo: p.env.repo,
+        sites: keys,
+        projectId: p.id,
+      });
+  const id = result?.device.id || existing;
   try {
     await localCall("team/connect", {
       projectId: p.id,
-      device: result.device.id,
-      token: result.token,
+      device: id,
+      token: result?.token,
       images: screens.value,
+      limit: limit.value,
     });
   } catch (e) {
-    await team("revoke", { device: result.device.id });
+    if (result) await team("revoke", { device: id });
     throw e;
   }
-  if (mine.value.some((d) => d.id === attached.value))
-    await team("revoke", { device: attached.value });
-  board.value.devices.unshift(result.device);
-  selected.value = attached.value = result.device.id;
+  attached.value = id;
+  await changeProject(p.id);
   await refresh();
+  selected.value = id + "/" + p.id;
   drawer.value = "";
 }
 async function revoke(id: string) {
-  if (!confirm("解除这台设备的绑定？未执行任务需要重新创建。")) return;
+  if (!confirm("解除这台设备的全部项目关联？未执行任务需要重新创建。")) return;
   await team("revoke", { device: id });
-  if (id === attached.value) attached.value = "";
+  if (id === attached.value) {
+    attached.value = "";
+    await wake();
+    local.value = undefined;
+  }
   await refresh();
 }
 function openTask() {
@@ -247,7 +311,8 @@ async function create() {
   if (!blind.value && (!Number.isSafeInteger(number) || number < 1))
     throw Error("请输入 PR 编号或选择盲测回归");
   const task = await team<Task>("create", {
-    device: selected.value,
+    device: device.value!.id,
+    projectId: device.value!.projectId,
     pr: number,
     goal: goal.value,
     sites: sites.value,
@@ -278,7 +343,10 @@ async function image(index: number) {
     );
 }
 async function readPR() {
-  refs.value = await localCall<string[]>("github", { mode: "pr" });
+  refs.value = await localCall<string[]>("github", {
+    mode: "pr",
+    projectId: device.value?.projectId || local.value?.id,
+  });
 }
 </script>
 <template>
@@ -418,13 +486,32 @@ async function readPR() {
               <h3 v-if="mine.length">我的设备</h3>
               <div v-for="d in mine" :key="d.id" class="item">
                 <div class="grow">
-                  <b>{{ d.project }} · {{ live(d) ? "在线" : "离线" }}</b
-                  ><br /><small
-                    >{{ d.repo || d.sites.join(" / ") }} ·
-                    {{ d.seen ? stamp(d.seen) : "等待连接" }}</small
+                  <b
+                    >{{
+                      d.id === attached
+                        ? "这台电脑"
+                        : d.name + " 的设备 · " + d.id.slice(0, 6)
+                    }}
+                    · {{ live(d) ? "在线" : "离线" }}</b
                   >
+                  <p>
+                    {{ (d.projects || [d]).length }} 个项目 ·
+                    {{
+                      live(d)
+                        ? (d.used || 0) + " / " + (d.limit || 1) + " 并发使用中"
+                        : "等待设备上线"
+                    }}
+                  </p>
+                  <p
+                    v-for="t in targets.filter((t) => t.id === d.id)"
+                    :key="t.key"
+                    class="row"
+                  >
+                    <span class="grow">{{ t.project }}</span
+                    ><small>{{ projectStatus(d, t.projectId) }}</small>
+                  </p>
                 </div>
-                <button @click="run(() => revoke(d.id))">解除绑定</button>
+                <button @click="run(() => revoke(d.id))">解除设备</button>
               </div>
               <div v-if="!local">
                 <h3>第 1 步 · 连接本机 Agent</h3>
@@ -477,59 +564,105 @@ npm start</pre>
                 </details>
               </div>
               <template v-else
-                ><small>已连接本机 Agent</small>
-                <select
-                  :value="local.id"
-                  @change="
-                    (event) =>
-                      run(() =>
-                        changeProject(
-                          (event.target as HTMLSelectElement).value,
-                        ),
-                      )
-                  "
-                >
-                  <option v-for="p in local.projects" :key="p.id" :value="p.id">
-                    {{ p.name }}
-                  </option>
-                </select>
-                <ProjectSetup
-                  :key="local.id"
-                  :editable="!attached"
-                  @ready="canBind = $event"
-                />
-                <template v-if="canBind && (local.env.web || local.env.admin)">
-                  <p>
-                    工作区会保存项目名称、仓库、测试目标、步骤和文字报告。只同步新建的团队任务。每台
-                    Runner 同时绑定一个项目，重新绑定会替换旧连接。
-                  </p>
-                  <label
-                    ><input v-model="screens" type="checkbox" />共享截图（最多 3
-                    张，保存 7 天）</label
-                  >
-                  <small
-                    >截图可能包含业务数据。请确认团队成员均有权查看。</small
-                  >
-                  <p>
+                ><h3>本机 Agent 已连接</h3>
+                <label
+                  >并发任务数
+                  <div class="row">
+                    <select v-model.number="limit">
+                      <option v-for="n in 4" :key="n" :value="n">
+                        {{ n }} 个任务{{ n === 2 ? "（默认）" : "" }}
+                      </option>
+                    </select>
                     <button
-                      class="primary"
-                      :disabled="!local.env.web && !local.env.admin"
-                      @click="run(bind)"
+                      v-if="attached"
+                      :disabled="limit === local.limit"
+                      @click="run(setLimit)"
                     >
-                      确认关联项目
+                      保存并发设置
                     </button>
-                  </p></template
-                ></template
-              >
+                  </div></label
+                >
+                <small
+                  >不同项目可并行，同一项目依次执行。调低上限不会中断已开始的任务。</small
+                >
+                <h3 class="row">
+                  <span class="grow">本机项目</span
+                  ><button @click="creating = !creating">
+                    {{ creating ? "取消" : "新建项目" }}
+                  </button>
+                </h3>
+                <form v-if="creating" @submit.prevent="run(addProject)">
+                  <label
+                    >新项目名称<input
+                      v-model="newName"
+                      required
+                      maxlength="48"
+                      placeholder="例如，运营后台" /></label
+                  ><button class="primary">创建并配置</button>
+                </form>
+                <template v-else>
+                  <select
+                    :value="local.id"
+                    @change="
+                      (event) =>
+                        run(() =>
+                          changeProject(
+                            (event.target as HTMLSelectElement).value,
+                          ),
+                        )
+                    "
+                  >
+                    <option
+                      v-for="p in local.projects"
+                      :key="p.id"
+                      :value="p.id"
+                    >
+                      {{ p.name }}
+                    </option>
+                  </select>
+                  <ProjectSetup
+                    :key="local.id"
+                    :editable="!linked"
+                    @ready="canBind = $event"
+                  />
+                  <p v-if="linked" class="hint">
+                    已关联 · 可在「新建任务」中选择此项目。
+                  </p>
+                  <template
+                    v-else-if="canBind && (local.env.web || local.env.admin)"
+                  >
+                    <p>
+                      工作区会保存项目名称、仓库、测试目标、步骤和文字报告。只同步新建的团队任务。添加项目会保留已有项目，登录会话和截图共享设置按项目隔离。
+                    </p>
+                    <label
+                      ><input v-model="screens" type="checkbox" />共享截图（最多
+                      3 张，保存 7 天）</label
+                    >
+                    <small
+                      >截图可能包含业务数据。请确认团队成员均有权查看。</small
+                    >
+                    <p>
+                      <button
+                        class="primary"
+                        :disabled="!local.env.web && !local.env.admin"
+                        @click="run(bind)"
+                      >
+                        确认关联项目
+                      </button>
+                    </p></template
+                  ></template
+                >
+              </template>
               <h3>团队设备</h3>
               <p v-for="d in board.devices" :key="d.id">
-                {{ d.name }} · {{ d.project }} · {{ live(d) ? "在线" : "离线" }}
+                {{ d.name }} · {{ (d.projects || [d]).length }} 个项目 ·
+                {{ live(d) ? "在线" : "离线" }}
               </p>
             </template>
             <template v-else-if="drawer === 'task'">
               <label
                 >执行项目<select v-model="selected">
-                  <option v-for="d in mine" :key="d.id" :value="d.id">
+                  <option v-for="d in targets" :key="d.key" :value="d.key">
                     {{ d.project }} ·
                     {{ live(d) ? "在线" : "离线，等待设备上线" }}
                   </option>
@@ -558,7 +691,7 @@ npm start</pre>
                   >{{ device?.repo
                   }}<input v-model="pr" placeholder="PR 编号" /></label
                 ><button
-                  v-if="local && attached === selected"
+                  v-if="local && attached === device?.id"
                   @click="run(readPR)"
                 >
                   读取 PR

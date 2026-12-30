@@ -50,7 +50,9 @@ try {
   await p.getByText("确认关联项目", { exact: true }).waitFor();
   assert.equal(new URL(p.url()).origin, origin);
   assert.equal(
-    await p.locator(".body option:checked").innerText(),
+    await p
+      .locator(".body select:has(option[value='default']) option:checked")
+      .innerText(),
     "Onboarding",
   );
   assert.deepEqual([...new Set(navigations)], [origin]);

@@ -3,11 +3,22 @@ export type Project = {
   name: string;
   env: { web: string; admin: string; repo: string };
   sessions: string[];
+  linked: string[];
+  limit: number;
   projects: { id: string; name: string }[];
 };
 import { request, connect, connectionError } from "../connection";
 import { ref } from "vue";
-export type Device = {
+export type Link = {
+  projectId?: string;
+  project: string;
+  repo: string;
+  sites: string[];
+};
+export type Device = Link & {
+  projects?: Link[];
+  limit?: number;
+  used?: number;
   id: string;
   owner: string;
   name: string;
@@ -23,6 +34,7 @@ export type Task = {
   project: string;
   title: string;
   device: string;
+  projectId?: string;
   created: number;
   goal: string;
   status: string;

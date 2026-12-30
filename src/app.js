@@ -1,3 +1,4 @@
+import { createSlots } from "./runner/slots.js";
 import { attachWorker } from "./team-worker.js";
 import { openStore } from "./storage/projects.js";
 import { sessionStore } from "./storage/session-store.js";
@@ -40,7 +41,10 @@ export function createApp({ port, dir, provider = codex, origin, consent }) {
     sessionLocked: forProject(p).locked,
   });
 
+  const slots = createSlots();
   const queue = createQueue({
+    slots,
+    projectOf: (r) => store.projects.find((p) => p.runs.includes(r)).id,
     allRuns,
     save,
     execute: (r) =>
@@ -93,7 +97,16 @@ export function createApp({ port, dir, provider = codex, origin, consent }) {
     origin,
     consent,
   });
-  attachWorker(app, { dir, store, dispatch, routes, save, forProject, base });
+  attachWorker(app, {
+    slots,
+    dir,
+    store,
+    dispatch,
+    routes,
+    save,
+    forProject,
+    base,
+  });
   let stop;
   app.server.once("listening", () => {
     stop = queue.start();
