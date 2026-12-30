@@ -108,8 +108,21 @@ try {
     return route.abort();
   });
   await page.goto(origin);
+  await page.getByRole("button", { name: /待确认 0/ }).click();
+  await page.getByText("没有符合条件的任务").waitFor();
+  await page.getByText("清除筛选").click();
+  const search = page.locator(".toolbar input");
+  await search.fill("不存在的目标");
+  assert.equal(await page.locator("tbody tr").count(), 0);
+  await search.fill(blocked.goal);
+  await page.locator("tbody tr").first().waitFor();
+  await search.clear();
+  await page.getByText("固定常用测试任务").click();
+  await page.getByText("使用首页 Feed 示例").waitFor();
+  await page.locator(".drawer .head button").click();
+
   for (const text of [
-    "固定任务",
+    "管理固定任务",
     "新建固定任务",
     "使用首页 Feed 示例",
     "保存固定任务",
@@ -125,6 +138,7 @@ try {
   await page.locator(".drawer .head button").click();
 
   const shelf = page.locator(".shelf");
+  await shelf.getByTitle("搜索固定任务").click();
   await shelf.locator("input").fill("unmatched");
   await shelf.getByText("没有匹配的固定任务").waitFor();
   await shelf.locator("input").fill("feed");

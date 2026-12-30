@@ -2,17 +2,10 @@
 import { nextTick, computed, ref, onMounted, onUnmounted, watch } from "vue";
 import {
   Layers,
-  Cloud,
-  Monitor,
-  Plus,
   LogOut,
-  RefreshCw,
-  ChevronRight,
   Check,
   Users,
   GitPullRequest,
-  Eye,
-  ShieldCheck,
   X,
 } from "lucide-vue-next";
 import {
@@ -31,7 +24,7 @@ import {
   type Task,
 } from "./client";
 import { usePullDays, type Pull } from "./pr-days";
-import RoutineShelf from "./RoutineShelf.vue";
+import Dashboard from "./Dashboard.vue";
 import FollowUp from "./FollowUp.vue";
 import RoutineManager from "./RoutineManager.vue";
 import BatchReview from "./BatchReview.vue";
@@ -163,23 +156,12 @@ const labels: Record<string, string> = {
   cancelled: "已取消",
   blocked: "已阻塞",
 };
-const intervention = computed(() =>
-  board.value.tasks.filter(
-    (t) =>
-      t.owner === board.value.user &&
-      !t.parentId &&
-      (t.remaining || t.status === "blocked"),
-  ),
-);
 const ongoing = ["queued", "planning", "approved", "running"];
-const stats = computed(() => [
-  board.value.tasks.length,
-  board.value.tasks.filter((t) => ongoing.includes(t.status)).length,
-  board.value.tasks.filter((t) => t.status === "review").length,
-  board.value.tasks.filter(
-    (t) => t.hasIssues || ["blocked", "failed"].includes(t.status),
-  ).length,
-]);
+const newRoutine = ref(false);
+function manageRoutines(create = false) {
+  newRoutine.value = create;
+  drawer.value = "routines";
+}
 const live = (d: Device) => Date.now() - d.seen < 100000;
 watch(selected, () => {
   const d = device.value;
@@ -381,7 +363,7 @@ async function routineCreated(t: Task) {
 }
 async function revise(t: Task) {
   if (t.routineId) {
-    drawer.value = "routines";
+    manageRoutines();
     return;
   }
   const match = targets.value.find(
@@ -581,153 +563,24 @@ async function readPR() {
           <LogOut :size="17" />
         </button>
       </header>
-      <section>
-        <div class="row between">
-          <h1>{{ batch ? "批次回归" : "团队测试任务" }}</h1>
-          <div class="row">
-            <button title="刷新" @click="run(refresh)">
-              <RefreshCw :size="16" /></button
-            ><button @click="drawer = 'routines'">固定任务</button
-            ><button class="primary" :disabled="busy" @click="openTask">
-              <Plus :size="18" />新建任务
-            </button>
-          </div>
-        </div>
-        <div class="launch row">
-          <div class="robot"><Monitor /></div>
-          <div class="grow">
-            <b>{{
-              mine.length ? "我的执行设备 · " + mine.length : "关联本机 Agent"
-            }}</b>
-            <p>
-              {{
-                local
-                  ? "已连接本机 · " + local.name
-                  : "成员共享任务和报告，测试使用发起人的电脑与订阅。"
-              }}
-            </p>
-          </div>
-          <button @click="drawer = 'bind'">执行设备</button>
-        </div>
-        <RoutineShelf
-          v-if="!batch && board.routines?.length"
-          :items="board.routines"
-          :tasks="board.tasks"
-          :labels="labels"
-          :busy="busy"
-          @trigger="(id, refresh) => run(() => triggerRoutine(id, refresh))"
-          @show="(t) => run(() => show(t))"
-          @manage="drawer = 'routines'"
-        />
-        <div
-          v-if="intervention.length"
-          class="hint row between"
-          style="flex-wrap: wrap"
-        >
-          <b>需要你处理 · {{ intervention.length }} 个任务</b>
-          <select
-            aria-label="查看待处理任务"
-            value=""
-            @change="
-              (event) => {
-                const el = event.target as HTMLSelectElement;
-                const id = el.value;
-                el.value = '';
-                if (id) run(() => openRelated(id));
-              }
-            "
-          >
-            <option value="">选择任务查看缺少的条件</option>
-            <option v-for="t in intervention" :key="t.id" :value="t.id">
-              {{ t.title }} · {{ stamp(t.created) }}
-            </option>
-          </select>
-          <button @click="run(() => openRelated(intervention[0].id))">
-            去处理
-          </button>
-        </div>
-        <div class="stats">
-          <div
-            v-for="(title, n) in ['全部任务', '处理中', '待确认', '失败或阻塞']"
-            :key="title"
-            class="card"
-          >
-            <div class="row">
-              <component
-                :is="[Cloud, RefreshCw, Eye, ShieldCheck][n]"
-                :size="18"
-              />{{ title }}
-            </div>
-            <span class="num">{{ stats[n] }}</span>
-          </div>
-        </div>
-        <div class="panel">
-          <div class="row bar between" style="flex-wrap: wrap">
-            <template v-if="batch"
-              ><b
-                >{{ board.tasks[0]?.day }} · 回归批次 ·
-                {{ board.tasks.length }} 个 PR</b
-              ><button
-                v-if="reviewable.length"
-                class="primary"
-                @click="drawer = 'batch'"
-              >
-                批量审阅（{{ reviewable.length }}）</button
-              ><button @click="run(() => filterBatch(''))">
-                返回全部任务
-              </button></template
-            ><template v-else
-              ><b>最近 100 条任务</b><small>团队可见</small></template
-            >
-          </div>
-          <div v-if="!board.tasks.length" class="emptyTeam">
-            <Layers :size="32" />
-            <h2>还没有共享任务</h2>
-            <p>关联项目后，选择 PR 或直接发起盲测回归。</p>
-            <button :disabled="busy" @click="openTask">开始第一次回归</button>
-          </div>
-          <div v-else class="scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>项目 / 任务</th>
-                  <th>状态</th>
-                  <th>发起人</th>
-                  <th>创建时间</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                <tr
-                  v-for="t in board.tasks"
-                  :key="t.id"
-                  @click="run(() => show(t))"
-                >
-                  <td>
-                    <strong>{{ t.title }}</strong><button
-                      v-if="t.batch && !batch"
-                      class="batch-link"
-                      @click.stop="run(() => filterBatch(t.batch!))"
-                    >
-                      查看同批 {{ t.total }} 个 PR</button
-                    ><small>{{ t.progress || t.sites.join(" / ") }}</small>
-                  </td>
-                  <td>
-                    <span class="tag" :class="t.status">{{
-                      t.parentId && t.status === "partial"
-                        ? "返回原任务处理"
-                        : labels[t.status]
-                    }}</span>
-                  </td>
-                  <td>{{ t.name }}</td>
-                  <td>{{ stamp(t.created) }}</td>
-                  <td><ChevronRight :size="16" /></td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </section>
+      <Dashboard
+        :key="batch"
+        :board="board"
+        :labels="labels"
+        :busy="busy"
+        :batch="batch"
+        :review-count="reviewable.length"
+        :online="mine.filter(live).length"
+        :ongoing="ongoing"
+        @refresh="run(refresh)"
+        @bind="drawer = 'bind'"
+        @create="openTask"
+        @review="drawer = 'batch'"
+        @manage="manageRoutines"
+        @trigger="(id, refresh) => run(() => triggerRoutine(id, refresh))"
+        @show="(t) => run(() => show(t))"
+        @batch="(id) => run(() => filterBatch(id))"
+      />
       <div v-if="drawer" class="shade" @click.self="drawer = ''">
         <div class="drawer" role="dialog">
           <div class="head row between">
@@ -750,6 +603,7 @@ async function readPR() {
             v-if="drawer === 'routines'"
             :targets="targets"
             :initial="selected"
+            :create="newRoutine"
             @changed="run(refresh)"
             @created="(t) => run(() => routineCreated(t))"
             @bind="drawer = 'bind'"
@@ -1250,6 +1104,36 @@ npm start</pre>
   </div>
 </template>
 <style scoped>
+.team {
+  background: #fafafb;
+  min-height: 100vh;
+}
+.team header {
+  height: 55px;
+  padding-inline: max(4%, calc((100% - 1492px) / 2));
+}
+.dashboard :deep(.pill) {
+  color: #495ac6;
+  background: #eff1ff;
+}
+.dashboard :deep(.pill.review) {
+  color: #ad6109;
+  background: #fff2ce;
+}
+.dashboard :deep(.pill.cancelled) {
+  color: #676f7e;
+  background: #f3f4f7;
+}
+.dashboard :deep(.pill.passed),
+.dashboard :deep(.pill.completed) {
+  color: #14825f;
+  background: #e5f8ef;
+}
+.dashboard :deep(.pill.failed),
+.dashboard :deep(.pill.blocked) {
+  color: #d43845;
+  background: #ffebee;
+}
 .word {
   font: bold 22px Arial;
   color: #2a2354;
@@ -1257,9 +1141,7 @@ npm start</pre>
   gap: 10px;
   align-items: center;
 }
-.word svg,
-.card svg,
-.emptyTeam > svg {
+.word svg {
   color: var(--p);
 }
 .signin {
@@ -1281,33 +1163,12 @@ npm start</pre>
   width: 100%;
   margin: 12px 0;
 }
-.signin p,
-.emptyTeam p {
+.signin p {
   color: var(--m);
   margin-bottom: 24px;
 }
 .signin button {
   margin: 23px 0;
-}
-.emptyTeam {
-  text-align: center;
-  padding: 54px 15px;
-}
-.emptyTeam h2 {
-  margin: 12px 0;
-}
-.tag {
-  background: #f2efff;
-  color: var(--p);
-}
-.passed {
-  color: #087457;
-  background: #e9faf6;
-}
-.failed,
-.blocked {
-  color: #b62a49;
-  background: #feecef;
 }
 .body img {
   max-width: 100%;
@@ -1335,16 +1196,13 @@ npm start</pre>
   padding: 8px 12px;
   border-bottom: 1px solid var(--l);
 }
-.day-head button,
-.batch-link {
+.day-head button {
   margin-left: auto;
   padding: 4px 8px;
   font-size: 12px;
   color: var(--p);
 }
-.batch-link {
-  margin: 3px 0;
-}
+
 .pr-list {
   margin-top: 10px;
   max-height: min(42vh, 360px);

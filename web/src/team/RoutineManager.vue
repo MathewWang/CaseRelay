@@ -4,6 +4,7 @@ import { team, type Routine, type Device, type Task } from "./client";
 const props = defineProps<{
   targets: (Device & { key: string })[];
   initial: string;
+  create: boolean;
 }>();
 const emit = defineEmits<{ created: [task: Task]; changed: []; bind: [] }>();
 const items = ref<Routine[]>([]),
@@ -76,6 +77,7 @@ async function trigger(id: string, refresh = false) {
 }
 onMounted(() =>
   act(async () => {
+    if (props.create) edit();
     items.value = (await team<{ routines: Routine[] }>("routines")).routines;
   }),
 );
