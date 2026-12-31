@@ -282,7 +282,11 @@ function title(t: Task) {
                   查看同批 {{ t.total }} 个 PR
                 </button>
               </div>
-              <small>{{ t.progress || t.sites.join(" / ") }}</small>
+              <small>{{
+                t.status === "review"
+                  ? "查看用例，修改后确认保存"
+                  : t.progress || t.sites.join(" / ")
+              }}</small>
             </td>
             <td>
               <span class="pill" :class="t.followUp || t.status">{{

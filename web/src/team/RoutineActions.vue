@@ -37,9 +37,9 @@ const active = computed(() =>
     <button
       v-if="!compact && routine.confirmedId"
       :disabled="busy"
-      @click="$emit('action', 'detail', routine.confirmedId)"
+      @click="$emit('action', 'cases', routine.confirmedId)"
     >
-      查看用例
+      维护用例
     </button>
     <button
       v-if="!active && (draft || routine.confirmedId || routine.reuseId)"

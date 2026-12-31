@@ -70,6 +70,8 @@ export type Routine = {
   sites: string[];
 };
 export type Task = {
+  confirmedAt?: number;
+  stable?: boolean;
   scenarios?: Scenario[];
   revision?: string;
   legacySteps?: string[];

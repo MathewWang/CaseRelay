@@ -210,7 +210,10 @@ async function createTask(user, name, b) {
           readOnlyBlind: routine.readOnlyBlind,
           scenarios,
           scenarioOffset: basePlan?.scenarios?.length || 0,
-          baseInputs: basePlan?.planInputs || basePlan?.report?.inputs,
+          baseInputs:
+            basePlan?.savedCases?.inputs ||
+            basePlan?.planInputs ||
+            basePlan?.report?.inputs,
           reuseId:
             basePlan?.id || (refresh && !append ? undefined : routine.reuseId),
           routineId: routine.id,

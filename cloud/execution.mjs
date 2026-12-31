@@ -1,3 +1,6 @@
+import { definition, saveDefinition } from "./case-set.mjs";
+import { PutItemCommand } from "@aws-sdk/client-dynamodb";
+import { db, record } from "./store.mjs";
 import { confirmPlan, matchesRoutine } from "./review.mjs";
 import { detail, isRoutinePlan, present } from "./followup.mjs";
 import { GetObjectCommand } from "@aws-sdk/client-s3";
@@ -109,14 +112,107 @@ async function confirm(user, name, b) {
       },
     };
   }
-  await put("tasks", task.id, next, task, undefined, change);
+  let rootChange;
+  if (task.reconfirm && task.suiteId && task.suiteId !== task.id) {
+    const root = await getRoot(user, task.id);
+    check(
+      root.id === task.suiteId &&
+        root.lastExecution === task.id &&
+        definition(root).version === task.suiteVersion,
+      "用例已变化，请打开最新用例",
+    );
+    rootChange = {
+      old: root,
+      next: {
+        ...root,
+        savedContext: task.planContext,
+        savedCases: { version: randomUUID(), inputs: next.report.inputs },
+      },
+    };
+  }
+  await put(
+    "tasks",
+    task.id,
+    next,
+    task,
+    undefined,
+    change,
+    undefined,
+    rootChange,
+  );
   return next;
+}
+async function getRoot(user, id) {
+  const t = await get("tasks", id);
+  check(t?.owner === user && !t.parentId);
+  let rootId = t.suiteId || t.id;
+  if (t.routineId) {
+    const routine = await get("routines/" + user, t.routineId);
+    check(
+      routine?.confirmedId &&
+        routine.device === t.device &&
+        routine.projectId === t.projectId,
+      "请先确认该固定任务的用例",
+    );
+    rootId = routine.confirmedId;
+  }
+  const root = rootId === id ? t : await get("tasks", rootId);
+  check(
+    root?.owner === user &&
+      root.device === t.device &&
+      root.projectId === t.projectId &&
+      root.routineId === t.routineId,
+  );
+  return root;
+}
+async function cases(user, name, b) {
+  const root = await getRoot(user, b.id);
+  if (b.action === "caseSet") return definition(root);
+  let next;
+  try {
+    next = saveDefinition(root, b, randomUUID());
+  } catch (e) {
+    check(false, e.message);
+  }
+  // Older templates predate session proofs. An explicitly saved edit may
+  // reuse the last confirmed run of this exact template. The runner still
+  // verifies both the site digest and session proof before navigation.
+  if (root.routineId && !root.planContext && !root.savedContext) {
+    const r = await get("routines/" + user, root.routineId);
+    const last = r?.lastRun && (await get("tasks", r.lastRun));
+    if (
+      last?.confirmedAt &&
+      last.owner === user &&
+      last.sourceId === root.id &&
+      matchesRoutine(last, r) &&
+      last.planContext &&
+      last.planContext.blind === definition(root).blind
+    )
+      next.savedContext = last.planContext;
+  }
+  await db.send(new PutItemCommand(record("tasks", root.id, next, root)));
+  return definition(next);
+}
+function canStart(last) {
+  return (
+    !last ||
+    (!statuses[last.status] &&
+      !(last.reconfirm && last.status === "review") &&
+      !(last.sourceId && last.status === "confirmed"))
+  );
 }
 async function start(user, name, b) {
   const routines = "routines/" + user;
 
-  const repeat = b.action === "startRoutine";
-  const task = await get("tasks", b.id);
+  const repeat = ["startRoutine", "runCases"].includes(b.action);
+  const task =
+    b.action === "runCases"
+      ? await getRoot(user, b.id)
+      : await get("tasks", b.id);
+  if (b.action === "runCases") {
+    const saved = definition(task);
+    check(!b.version || saved.version === b.version, "用例已变化，请重新查看");
+  }
   check(task?.owner === user);
   const d = await get("devices", task.device);
   check(
@@ -138,13 +234,21 @@ async function start(user, name, b) {
       "已确认版本已变更，请刷新后重试",
     );
     const last = r.lastRun && (await get("tasks", r.lastRun));
-    check(!last || !statuses[last.status], "此固定任务正在执行，请查看进度");
+    check(canStart(last), "此固定任务正在执行，请查看进度");
     change = { old: r, next: { ...r, lastRun: id } };
-  } else check(!repeat);
+  } else {
+    check(
+      !repeat || (b.action === "runCases" && !task.parentId && !task.routineId),
+    );
+    if (task.lastExecution) {
+      const last = await get("tasks", task.lastExecution);
+      check(canStart(last), "正在执行，请查看进度");
+    }
+  }
   check(
     first ||
       (repeat &&
-        change &&
+        (change || b.action === "runCases") &&
         ["passed", "partial", "completed", "blocked", "failed"].includes(
           task.status,
         )),
@@ -163,21 +267,27 @@ async function start(user, name, b) {
           project: task.project,
           sites: task.sites,
           scenarios: task.scenarios,
-          title: change.next.project + " · " + change.next.title,
+          title: change
+            ? change.next.project + " · " + change.next.title
+            : task.title,
           dataPlan: task.dataPlan,
           goal: task.goal,
           pr: task.pr || 0,
           readOnlyBlind: task.readOnlyBlind,
           routineId: task.routineId,
-          routineTitle: change.next.title,
+          routineTitle: change?.next.title,
           revision: task.revision,
           sourceId: task.id,
           confirmedAt: task.confirmedAt,
         }),
+    stable: true,
+    suiteId: task.suiteId || task.id,
     reconfirm: undefined,
     planRef: task.id,
-    planContext: task.planContext,
-    planInputs: task.planInputs || task.report?.inputs,
+    suiteVersion: task.savedCases?.version || String(task.confirmedAt),
+    planContext: task.savedContext || task.planContext,
+    planInputs:
+      task.savedCases?.inputs || task.planInputs || task.report?.inputs,
     legacySteps:
       task.legacySteps ||
       (!task.planInputs && !task.report?.inputs
@@ -187,7 +297,16 @@ async function start(user, name, b) {
     progress: "已开始测试，等待执行设备",
     updated: Date.now(),
   };
-  await put("tasks", id, next, first ? task : undefined, undefined, change);
+  await put(
+    "tasks",
+    id,
+    next,
+    first ? task : undefined,
+    undefined,
+    change,
+    undefined,
+    first ? undefined : { old: task, next: { ...task, lastExecution: id } },
+  );
   return next;
 }
 async function cancel(user, name, b) {
@@ -215,6 +334,9 @@ async function image(user, name, b) {
   return { png: await file.Body.transformToString("base64") };
 }
 export const execution = {
+  caseSet: cases,
+  saveCaseSet: cases,
+  runCases: start,
   history: history,
   caseHistory: history,
   detail: getDetail,

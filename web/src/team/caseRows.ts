@@ -74,7 +74,17 @@ export function caseRows(t: Task, labels: Record<string, string>) {
       i,
       c,
       name: c?.name || item.name,
-      text,
+      text:
+        t.stable && item.original && !item.active && !item.manual
+          ? (
+              {
+                passed: "通过",
+                failed: "失败",
+                blocked: "受阻",
+                skipped: "已跳过",
+              } as Record<string, string>
+            )[c?.finalStatus || result || item.original] || text
+          : text,
       status: retained ? "failed" : result || item.original || "review",
     });
   }

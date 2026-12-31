@@ -16,6 +16,7 @@ export async function put(
   parentChange,
   routineChange,
   message,
+  rootChange,
 ) {
   const item = record(pk, sk, value, previous);
   if (pk === "tasks") {
@@ -55,6 +56,15 @@ export async function put(
       item.result = value.status;
       parentChange = { old: parent, next };
     }
+    if (rootChange)
+      TransactItems.push({
+        Put: record(
+          "tasks",
+          rootChange.old.id,
+          rootChange.next,
+          rootChange.old,
+        ),
+      });
     if (parentChange)
       TransactItems.push({
         Put: record(

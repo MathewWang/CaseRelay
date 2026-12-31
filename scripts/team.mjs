@@ -44,6 +44,7 @@ try {
       .filter((name) => name.endsWith(".mjs"))
       .map((name) => "cloud/" + name),
     "src/domain/script-recipe.js",
+    "src/domain/script-plan.js",
     ...["discovery", "test-data", "blind", "plan", "validation", "cases"].map(
       (n) => "src/domain/" + n + ".js",
     ),

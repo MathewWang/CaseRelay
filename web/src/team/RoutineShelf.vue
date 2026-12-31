@@ -142,8 +142,12 @@ watch(
             <button
               v-if="r.confirmedId"
               class="title"
-              :title="'查看用例 · ' + r.title"
-              @click="$emit('trigger', 'detail', r.confirmedId)"
+              :title="last ? '查看最近执行' : '查看已确认用例'"
+              @click="
+                last
+                  ? $emit('show', last)
+                  : $emit('trigger', 'detail', r.confirmedId)
+              "
             >
               {{ r.title }}
             </button>
@@ -196,6 +200,12 @@ watch(
                 @click="$emit('show', plan)"
               >
                 查看方案异常</button
+              ><button
+                v-if="r.confirmedId"
+                class="history"
+                @click="$emit('trigger', 'cases', r.confirmedId)"
+              >
+                维护用例</button
               ><button class="history" @click="history = r">执行历史</button>
             </div>
           </div>

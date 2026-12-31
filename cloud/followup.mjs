@@ -75,7 +75,7 @@ export function present(task) {
   return {
     ...next,
     remaining,
-    actionHint: hint(next),
+    actionHint: next.stable && view.hasFailure ? undefined : hint(next),
     followUp: followUpStatus(next.report),
     hasFailure: view.hasFailure,
     hasBlock: view.hasBlock,
@@ -104,7 +104,7 @@ export function summarize(task) {
     failed && `失败 ${failed} 条`,
     blocked && `阻塞 ${blocked} 条`,
     skipped && `跳过 ${skipped} 项`,
-    left && `待处理 ${left} 项`,
+    !task.stable && left && `待处理 ${left} 项`,
   ]
     .filter(Boolean)
     .join(" · ");

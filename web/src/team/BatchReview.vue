@@ -95,14 +95,14 @@ async function approve() {
       <details v-else open>
         <summary>
           {{ t.report?.steps?.length }} 步 ·
-          {{ t.report?.pending?.length || 0 }} 项待补充
+          {{ t.report?.pending?.length || 0 }} 项建议未纳入
         </summary>
         <p v-for="(step, i) in t.report?.steps" :key="i">
           {{ i + 1 }}. {{ step }}
         </p>
       </details>
       <p v-for="(c, i) in t.report?.pending" :key="'p' + i">
-        {{ c.name }} · 待补充 · {{ c.needs }}
+        {{ c.name }} · 不计入测试 · {{ c.needs }}
       </p>
     </div>
   </div>

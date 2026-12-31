@@ -35,6 +35,7 @@ async function loadBoard(user, name, b) {
         ({
           report,
           planInputs,
+          savedCases,
           legacySteps,
           baseInputs,
           scenarios,

@@ -36,6 +36,7 @@ import Dashboard from "./Dashboard.vue";
 import AgentChat from "./AgentChat.vue";
 import FollowUp from "./FollowUp.vue";
 import RoutineManager from "./RoutineManager.vue";
+import CaseLibrary from "./CaseLibrary.vue";
 import PlanEditor from "./PlanEditor.vue";
 import BatchReview from "./BatchReview.vue";
 import DeviceRecovery from "./DeviceRecovery.vue";
@@ -82,6 +83,7 @@ const {
   windowForQuery,
 } = usePullDays();
 const info = ref(false);
+const libraryId = ref("");
 const edited = ref<CaseStep[]>();
 const startingBatch = ref(false);
 const startable = computed(() =>
@@ -501,6 +503,10 @@ async function analyzeScenario(r: Routine, note: string, image: string) {
   });
 }
 async function triggerRoutine(action: string, id: string) {
+  if (action === "cases") {
+    libraryId.value = id;
+    return;
+  }
   if (action === "detail") return openRelated(id);
   const t =
     action === "startRoutine"
@@ -512,7 +518,7 @@ async function triggerRoutine(action: string, id: string) {
   await routineCreated(t);
 }
 async function replay(id: string) {
-  await routineCreated(await team<Task>("replay", { id }));
+  await routineCreated(await team<Task>("runCases", { id }));
 }
 async function routineCreated(t: Task) {
   batch.value = "";
@@ -757,6 +763,13 @@ async function readPR() {
 }
 </script>
 <template>
+  <CaseLibrary
+    v-if="libraryId"
+    :id="libraryId"
+    @close="libraryId = ''"
+    @saved="run(refresh)"
+    @started="(t) => run(() => routineCreated(t))"
+  />
   <div class="team">
     <div v-if="!signedIn" class="signin">
       <div class="word"><Layers /> CaseRelay</div>
@@ -1304,7 +1317,8 @@ npm start</pre>
               <template v-else-if="current"
                 ><h2>{{ current.title }}</h2>
                 <div class="runTime">
-                  {{ stamp(current.created) }} · {{ state(current, labels) }}
+                  {{ newer ? "历史记录 · " : "" }}{{ stamp(current.created) }} ·
+                  {{ state(current, labels) }}
                   <span v-if="info"> · {{ current.name }}</span>
                 </div>
                 <div v-show="!info">
@@ -1351,7 +1365,28 @@ npm start</pre>
                     :blind="current.report.blind"
                     v-model="edited"
                   />
+                  <details
+                    v-if="
+                      current.status === 'review' &&
+                      current.report?.inputs?.length &&
+                      current.report.pending?.length
+                    "
+                  >
+                    <summary>
+                      未生成可执行步骤的建议（{{
+                        current.report.pending.length
+                      }}）· 不计入测试
+                    </summary>
+                    <p v-for="(s, i) in current.report.pending" :key="i">
+                      {{ s.name }} · {{ s.needs }}
+                    </p>
+                  </details>
                   <FollowUp
+                    v-if="
+                      current.status !== 'review' ||
+                      !current.report?.inputs?.length ||
+                      current.owner !== board.user
+                    "
                     :labels="labels"
                     :images="images"
                     @image="(i) => run(() => image(i))"
@@ -1526,6 +1561,16 @@ npm start</pre>
                   ><button
                     v-if="
                       !current.parentId &&
+                      (current.status === 'confirmed' || result) &&
+                      (current.confirmedAt || current.routineId) &&
+                      current.status !== 'cancelled'
+                    "
+                    @click="libraryId = current.id"
+                  >
+                    维护用例</button
+                  ><button
+                    v-if="
+                      !current.parentId &&
                       [
                         'completed',
                         'partial',
@@ -1534,12 +1579,17 @@ npm start</pre>
                         'blocked',
                         'cancelled',
                       ].includes(current.status) &&
-                      current.report?.steps?.length
+                      current.confirmedAt &&
+                      current.status !== 'cancelled'
                     "
                     class="primary"
                     @click="run(() => replay(current!.id))"
                   >
-                    重跑原用例</button
+                    {{
+                      current.dataPlan?.startsWith("【分阶段剧本审核】")
+                        ? "执行已保存用例 · 生成 1 张头像"
+                        : "执行已保存用例"
+                    }}</button
                   ><button
                     v-if="
                       !current.parentId &&

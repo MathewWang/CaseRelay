@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { ChevronRight, Pencil, Plus } from "lucide-vue-next";
+import { scriptPlan } from "../../../src/domain/script-recipe.js";
 import type { CaseStep } from "./client";
 const props = defineProps<{
   inputs: CaseStep[];
@@ -96,6 +97,19 @@ watch(
   },
   { immediate: true, flush: "sync" },
 );
+function scriptVariant(event: Event) {
+  const value = (event.target as HTMLSelectElement).value;
+  const steps = scriptPlan(value || undefined);
+  groups.value = [
+    {
+      name: steps[0].caseName,
+      steps,
+      open: true,
+      editing: false,
+      selected: true,
+    },
+  ];
+}
 function add() {
   let n = groups.value.length + 1;
   while (groups.value.some((g) => g.name === "补充用例 " + n)) n++;
@@ -126,6 +140,21 @@ function describe(s: CaseStep) {
 </script>
 <template>
   <div class="reviewList">
+    <label v-if="locked" class="row"
+      >审核范围
+      <select
+        aria-label="审核范围"
+        :value="
+          selected.find((s) => ['description', 'opening'].includes(s.target))
+            ?.target || ''
+        "
+        @change="scriptVariant"
+      >
+        <option value="">公开审核与清理</option>
+        <option value="description">公开审核 + 编辑简介再提审 + 清理</option>
+        <option value="opening">公开审核 + 编辑开场白再提审 + 清理</option>
+      </select></label
+    >
     <div class="selectAll row">
       <label
         ><input

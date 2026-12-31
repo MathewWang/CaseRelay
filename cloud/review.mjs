@@ -1,5 +1,7 @@
+import { validateRun } from "../src/domain/script-plan.js";
+import { scriptRecipe } from "../src/domain/script-recipe.js";
 import { checkDataPlan } from "../src/domain/test-data.js";
-import { validate } from "../src/domain/plan.js";
+
 import { validateBlind } from "../src/domain/blind.js";
 import { groupCases } from "../src/domain/cases.js";
 
@@ -9,13 +11,14 @@ export function confirmPlan(task, edits) {
   let report = task.report;
   if (edits !== undefined) {
     if (!task.report.inputs) throw Error("旧版方案请刷新后再编辑");
-    const steps = validate(edits, task.sites);
+    const steps = validateRun(edits, task.sites, task);
     if (task.report.blind) validateBlind(steps);
-    for (const { start, end } of groupCases(steps)) {
-      const part = steps.slice(start, end);
-      if (part[0].action !== "open" || !part.some((s) => s.action === "see"))
-        throw Error("每条用例需从打开站点开始，并包含可见文字验证");
-    }
+    if (task.dataPlan !== scriptRecipe)
+      for (const { start, end } of groupCases(steps)) {
+        const part = steps.slice(start, end);
+        if (part[0].action !== "open" || !part.some((s) => s.action === "see"))
+          throw Error("每条用例需从打开站点开始，并包含可见文字验证");
+      }
     report = {
       ...report,
       inputs: steps,
@@ -25,7 +28,9 @@ export function confirmPlan(task, edits) {
   if (report.inputs) checkDataPlan(report.inputs, task.dataPlan);
   return {
     ...task,
-    report,
+    report: { ...report, pending: [] },
+    stable: true,
+    savedCases: undefined,
     confirmedAt: Date.now(),
     status: "confirmed",
     progress: "用例已确认，等待手动开始测试",

@@ -31,18 +31,21 @@ export async function recoveryWork(task, load) {
     return { ...work, recoveryError: "找不到同一项目的原方案，请重新生成" };
   const report = source.report || {};
   const steps = preparing
-    ? source.planInputs || report.inputs
+    ? (!retry && task.reuseId && source.savedCases?.inputs) ||
+      source.planInputs ||
+      report.inputs
     : task.planInputs;
   if (!steps?.length) return work; // pre-upgrade proposal
   const pending = (report.pending || [])
     .filter((p) => !p.original && p.caseIndex === undefined)
     .map(({ name, expected, needs }) => ({ name, expected, needs }));
   const plan = {
-    context: source.planContext || task.planContext,
+    context: (!preparing && task.planContext) || source.planContext,
     blind: source.planContext?.blind ?? report.blind ?? source.readOnlyBlind,
     summary: report.summary,
     changes: report.changes,
-    pending,
+    pending:
+      task.stable || (preparing && !retry && source.savedCases) ? [] : pending,
     ...(preparing ? { steps } : {}),
     ...(retry
       ? { cases: report.cases?.map(({ name, status }) => ({ name, status })) }
