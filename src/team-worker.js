@@ -606,12 +606,18 @@ export function attachWorker(
         attempts: g.attempts?.length,
         start: g.start,
         end: g.end,
-        trace: g.attempts?.map((a) => ({
-          status: a.status,
-          reason: [...(a.setup || []), ...(a.results || [])]
-            .find((s) => !s.ok)
-            ?.error?.slice(0, 180),
-        })),
+        trace: g.attempts?.map((a) => {
+          const setup = a.setup?.find((s) => !s.ok);
+          const pos = a.results?.findIndex((s) => !s.ok && !s.skipped) ?? -1;
+          const error = setup || a.results?.[pos];
+          return {
+            status: a.status,
+            setup: setup ? true : undefined,
+            step: !setup && pos >= 0 ? pos + 1 : undefined,
+            category: error?.category,
+            reason: error?.error?.slice(0, 180),
+          };
+        }),
       })),
       steps: run.results.map(
         (x) =>

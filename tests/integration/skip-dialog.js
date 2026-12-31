@@ -40,6 +40,8 @@ try {
           json: { user: "member", devices: [], tasks: [task] },
         });
       if (body.action === "caseHistory") return route.fulfill({ json: [] });
+      if (body.action === "caseBrief")
+        return route.fulfill({ json: { text: "预览", version: "1" } });
       if (body.action !== "detail") sent.push(body);
       return route.fulfill({ json: task });
     }
@@ -84,7 +86,7 @@ try {
     note: "",
   });
   await page.locator(".caseHead").first().click();
-  const modal = page.locator("dialog");
+  const modal = page.locator("dialog[aria-labelledby=skip-title]");
   const open = () =>
     page.getByText("跳过此项", { exact: true }).first().click();
   await open();

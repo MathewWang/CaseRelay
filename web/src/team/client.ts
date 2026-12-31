@@ -118,7 +118,13 @@ export type Task = {
       finalStatus?: string;
       start?: number;
       end?: number;
-      trace?: { status: string; reason?: string }[];
+      trace?: {
+        status: string;
+        reason?: string;
+        step?: number;
+        setup?: boolean;
+        category?: string;
+      }[];
       status: string;
       reason?: string;
     }[];
@@ -237,4 +243,7 @@ export async function wake() {
     await localCall("team/wake").catch(() => {
       local.value = undefined;
     });
+}
+export function caseURL(token: string) {
+  return config.api + "/cases/" + encodeURIComponent(token);
 }

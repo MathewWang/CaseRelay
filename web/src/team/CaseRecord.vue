@@ -67,7 +67,9 @@ watch(
         {{ c.attempts ? " · 尝试 " + c.attempts + " 次" : "" }} {{ c.reason }}
       </p>
       <p v-for="(a, n) in c.trace" :key="n">
-        第 {{ n + 1 }} 次 · {{ labels[a.status] || a.status }} {{ a.reason }}
+        第 {{ n + 1 }} 次 · {{ labels[a.status] || a.status }}
+        {{ a.setup ? " · 前置操作" : a.step ? " · 第 " + a.step + " 步" : "" }}
+        {{ a.category }} {{ a.reason }}
       </p>
       <template v-if="c.start !== undefined">
         <p v-for="(s, n) in task.report?.steps?.slice(c.start, c.end)" :key="n">

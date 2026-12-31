@@ -4,6 +4,7 @@ import { caseRows, final } from "./caseRows";
 import { computed, ref } from "vue";
 import { editScene, scriptRecipe } from "../../../src/domain/script-recipe.js";
 import { discoveryItem } from "../../../src/domain/discovery.js";
+import CaseShare from "./CaseShare.vue";
 import CaseRecord from "./CaseRecord.vue";
 import SkipDialog from "./SkipDialog.vue";
 import type { Task } from "./client";
@@ -78,6 +79,27 @@ function confirmSkip(note: string) {
         <ChevronRight :size="15" />
       </button>
       <div class="contents" v-if="expanded === i">
+        <CaseShare
+          v-if="
+            !steps &&
+            (c || item?.result) &&
+            !item?.active &&
+            ['passed', 'failed', 'blocked', 'partial', 'completed'].includes(
+              task.status,
+            )
+          "
+          :key="[task.id, i, status, item?.childId].join('/')"
+          :owner="owner"
+          :task-id="task.id"
+          :case-ref="
+            i < 0
+              ? 'c' + (-1 - i)
+              : item?.caseIndex !== undefined
+                ? 'c' + item.caseIndex
+                : 'p' + i
+          "
+          :failed="['failed', 'blocked'].includes(status)"
+        />
         <ol v-if="steps">
           <li v-for="(step, n) in steps" :key="n">{{ step }}</li>
         </ol>

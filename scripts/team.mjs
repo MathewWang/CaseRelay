@@ -39,11 +39,11 @@ try {
     "-q",
     file,
     "package.json",
-    "cloud/index.mjs",
-    "cloud/followup.mjs",
+    ...fs
+      .readdirSync("cloud")
+      .filter((name) => name.endsWith(".mjs"))
+      .map((name) => "cloud/" + name),
     "src/domain/script-recipe.js",
-    "cloud/review.mjs",
-    "cloud/conversation.mjs",
     ...["discovery", "test-data", "blind", "plan", "validation", "cases"].map(
       (n) => "src/domain/" + n + ".js",
     ),
