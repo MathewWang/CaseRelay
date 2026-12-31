@@ -1,3 +1,12 @@
+export type AccountPreset = {
+  id: string;
+  site: "web" | "admin";
+  name: string;
+  accountHint: string;
+  hasPassword: boolean;
+  note: string;
+  savedAt: number;
+};
 export type Project = {
   canSwitchAgent?: boolean;
   agentKind?: "codex" | "antigravity";
@@ -7,6 +16,7 @@ export type Project = {
   sessions: string[];
   expired?: string[];
   locked?: boolean;
+  presets?: AccountPreset[];
   linked: string[];
   limit: number;
   projects: { id: string; name: string }[];

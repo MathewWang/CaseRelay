@@ -39,7 +39,7 @@ export function unlinkShots(dir, shots) {
   return removed;
 }
 export const runRoutes = {
-  "/run"({ state, sessions, allRuns, base }, d) {
+  "/run"({ state, sessions, presets, allRuns, base }, d) {
     let demo = !!d.demo,
       env = {
         ...(d.demo || d.retry ? state.env : selectedEnv(state.env, d.sites)),
@@ -173,7 +173,21 @@ export const runRoutes = {
                 }))
               : [],
             model: state.agent.model,
-            use: demo ? [] : sessions.sessionInfo().filter((k) => env[k]),
+            ...(d.presetId && presets?.get(d.presetId)
+              ? {
+                  presetId: d.presetId,
+                  presetName: presets.get(d.presetId).name,
+                }
+              : {}),
+            use: demo
+              ? []
+              : sessions
+                  .sessionInfo()
+                  .filter(
+                    (k) =>
+                      env[k] &&
+                      k !== (d.presetId ? presets?.get(d.presetId)?.site : null),
+                  ),
             accountNames: demo
               ? []
               : sessions

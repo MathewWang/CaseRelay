@@ -33,6 +33,79 @@ const error = ref(""),
   message = ref(""),
   busy = ref(false),
   waiting = ref<Site>();
+const editingAccount = ref<Site>();
+const siteAccounts = ref<
+  Record<Site, { username: string; password: string; note: string }>
+>({
+  web: { username: "", password: "", note: "" },
+  admin: { username: "", password: "", note: "" },
+});
+function presetFor(site: Site) {
+  return (local.value?.presets || []).find((x) => x.site === site);
+}
+function openAccountEdit(site: Site) {
+  const existing = presetFor(site);
+  siteAccounts.value[site] = {
+    username: "",
+    password: "",
+    note: existing?.note || "",
+  };
+  editingAccount.value = editingAccount.value === site ? undefined : site;
+}
+async function saveAccount(site: Site) {
+  if (busy.value || props.readonly) return;
+  const form = siteAccounts.value[site];
+  const existing = presetFor(site);
+  if (!form.username.trim()) {
+    error.value = "请填写测试账号 / 邮箱 / 手机号";
+    return;
+  }
+  busy.value = true;
+  error.value = message.value = "";
+  try {
+    const next = await localCall<Project>("team/presets", {
+      ...identity,
+      action: "upsert",
+      site,
+      username: form.username.trim(),
+      password: form.password,
+      keepPassword: !!existing?.hasPassword && !form.password,
+      note: form.note.trim(),
+    });
+    if (alive) {
+      local.value = next;
+      siteAccounts.value[site] = { username: "", password: "", note: "" };
+      editingAccount.value = undefined;
+      message.value = labels[site] + " 测试账号已加密保存在本机";
+    }
+  } catch (e) {
+    error.value = (e as Error).message;
+  } finally {
+    busy.value = false;
+  }
+}
+async function clearAccount(site: Site) {
+  const existing = presetFor(site);
+  if (!existing || busy.value || props.readonly) return;
+  busy.value = true;
+  error.value = message.value = "";
+  try {
+    const next = await localCall<Project>("team/presets", {
+      ...identity,
+      action: "remove",
+      id: existing.id,
+    });
+    if (alive) {
+      local.value = next;
+      editingAccount.value = undefined;
+      message.value = "已清除 " + labels[site] + " 测试账号";
+    }
+  } catch (e) {
+    error.value = (e as Error).message;
+  } finally {
+    busy.value = false;
+  }
+}
 const configured = computed(() => sites.filter((k) => local.value?.env[k]));
 const changed = computed(() =>
   sites.filter(
@@ -81,12 +154,27 @@ async function perform(
         throw Error("请至少填写一个测试地址");
       if (changed.value.length && !confirmed.value)
         throw Error("请确认站点地址变更");
-      const next = await localCall<Project>("team/setup", {
+      let next = await localCall<Project>("team/setup", {
         ...identity,
         name: name.value.trim() || local.value!.name,
         ...env.value,
         ...(p.agentKind ? { kind: kind.value } : {}),
       });
+      for (const k of sites) {
+        const acct = siteAccounts.value[k];
+        if (env.value[k].trim() && acct.username.trim()) {
+          next = await localCall<Project>("team/presets", {
+            ...identity,
+            action: "upsert",
+            site: k,
+            username: acct.username.trim(),
+            password: acct.password,
+            keepPassword: !!presetFor(k)?.hasPassword && !acct.password,
+            note: acct.note.trim(),
+          });
+          siteAccounts.value[k] = { username: "", password: "", note: "" };
+        }
+      }
       if (alive) {
         local.value = next;
         reset();
@@ -146,15 +234,52 @@ async function perform(
       </template>
       <small v-else>更新本机 Runner 后可切换 Agent。</small>
       <p>请至少保留一个有权测试的站点。</p>
-      <label v-for="k in sites" :key="k"
-        >{{ labels[k]
-        }}<input
-          :id="k"
-          v-model="env[k]"
-          type="url"
-          placeholder="https://…"
-          @input="confirmed = false"
-      /></label>
+      <div v-for="k in sites" :key="k" class="siteField">
+        <label
+          >{{ labels[k]
+          }}<input
+            :id="k"
+            v-model="env[k]"
+            type="url"
+            placeholder="https://…"
+            @input="confirmed = false"
+        /></label>
+        <details v-if="env[k].trim()" class="accountInline">
+          <summary>
+            {{
+              presetFor(k)
+                ? `测试账号：${presetFor(k)!.accountHint}${presetFor(k)!.hasPassword ? "（已设密码）" : ""} · 点击修改`
+                : "补充测试账号（选填，用于测试登录流程）"
+            }}
+          </summary>
+          <input
+            v-model.trim="siteAccounts[k].username"
+            maxlength="120"
+            autocomplete="off"
+            :placeholder="
+              presetFor(k)
+                ? '留空保留原账号，或输入新账号 / 邮箱 / 手机号'
+                : '账号 / 邮箱 / 手机号'
+            "
+          />
+          <input
+            v-model="siteAccounts[k].password"
+            type="password"
+            maxlength="120"
+            autocomplete="new-password"
+            :placeholder="
+              presetFor(k)?.hasPassword
+                ? '留空保留原密码，或输入新密码'
+                : '密码（选填，仅本机加密保存）'
+            "
+          />
+          <input
+            v-model.trim="siteAccounts[k].note"
+            maxlength="160"
+            placeholder="登录方式说明（选填，如：点击邮箱登录）"
+          />
+        </details>
+      </div>
       <label
         >GitHub 仓库 · 可选<input
           id="repo"
@@ -229,23 +354,82 @@ async function perform(
           >
         </div>
         <p>{{ local?.env[k] }}</p>
+        <p v-if="presetFor(k)" class="accountSummary">
+          测试账号 · {{ presetFor(k)!.accountHint
+          }}{{ presetFor(k)!.hasPassword ? " · 已设密码" : ""
+          }}{{ presetFor(k)!.note ? " · " + presetFor(k)!.note : "" }}
+        </p>
         <div class="row" v-if="waiting === k">
           <button class="primary" @click="perform('capture', k)">
             使用会话
           </button>
           <button @click="perform('cancel', k)">取消登录</button>
         </div>
-        <button
-          v-else
-          :disabled="!!waiting || local?.locked"
-          @click="perform('login', k)"
+        <div v-else class="row">
+          <button
+            :disabled="!!waiting || local?.locked"
+            @click="perform('login', k)"
+          >
+            <ExternalLink :size="15" />{{
+              local?.sessions?.includes(k) || local?.expired?.includes(k)
+                ? "重新登录"
+                : "打开登录"
+            }}
+          </button>
+          <button
+            v-if="!readonly"
+            type="button"
+            :disabled="!!waiting || local?.locked"
+            @click="openAccountEdit(k)"
+          >
+            {{
+              editingAccount === k
+                ? "收起"
+                : presetFor(k)
+                  ? "修改测试账号"
+                  : "补充测试账号"
+            }}
+          </button>
+        </div>
+        <form
+          v-if="editingAccount === k && !readonly"
+          class="accountForm"
+          @submit.prevent="saveAccount(k)"
         >
-          <ExternalLink :size="15" />{{
-            local?.sessions?.includes(k) || local?.expired?.includes(k)
-              ? "重新登录"
-              : "打开登录"
-          }}
-        </button>
+          <input
+            v-model.trim="siteAccounts[k].username"
+            required
+            maxlength="120"
+            autocomplete="off"
+            placeholder="测试账号 / 邮箱 / 手机号"
+          />
+          <input
+            v-model="siteAccounts[k].password"
+            type="password"
+            maxlength="120"
+            autocomplete="new-password"
+            :placeholder="
+              presetFor(k)?.hasPassword
+                ? '留空保留原密码，或输入新密码'
+                : '密码（选填，仅本机加密保存）'
+            "
+          />
+          <input
+            v-model.trim="siteAccounts[k].note"
+            maxlength="160"
+            placeholder="登录方式说明（选填，如：点击邮箱登录）"
+          />
+          <div class="row">
+            <button class="primary">保存账号</button>
+            <button
+              v-if="presetFor(k)"
+              type="button"
+              @click="clearAccount(k)"
+            >
+              清空账号
+            </button>
+          </div>
+        </form>
       </div>
       <p v-if="waiting" class="hint">
         在新开的 Chrome 窗口登录
@@ -255,7 +439,7 @@ async function perform(
       </p>
       <small
         >{{ local?.env.repo || "未配置仓库" }} ·
-        登录会话仅加密保存在本机。请勿在任务说明里填写密码。</small
+        登录会话与测试账号仅加密保存在本机。请勿在任务说明里填写密码。</small
       >
       <p v-if="linked">
         <small>更换会话或站点后，旧用例可能需要重新生成并确认。</small>
@@ -291,5 +475,37 @@ async function perform(
 .saved {
   color: #097654;
   background: #e1f7ee;
+}
+.siteField {
+  margin-bottom: 10px;
+}
+.accountInline {
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #f8f9fc;
+  font-size: 13px;
+}
+.accountInline summary {
+  cursor: pointer;
+  color: var(--p);
+}
+.accountInline input,
+.accountForm input {
+  width: 100%;
+  margin-top: 8px;
+}
+.accountSummary {
+  font-size: 13px;
+  color: #363d52 !important;
+  margin: 6px 0 10px;
+}
+.accountForm {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--l);
+}
+.accountForm .row {
+  margin-top: 10px;
 }
 </style>

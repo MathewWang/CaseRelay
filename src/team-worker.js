@@ -15,7 +15,18 @@ import { caseReport } from "./domain/cases.js";
 // A runner pulls only its own work. Never send cookies, model credentials, source files or the PR patch.
 export function attachWorker(
   app,
-  { resolve, slots, dir, store, dispatch, routes, save, forProject, base },
+  {
+    resolve,
+    slots,
+    dir,
+    store,
+    dispatch,
+    routes,
+    save,
+    forProject,
+    forPresets,
+    base,
+  },
 ) {
   const configFile = dir + "/team.json",
     bindingFile = dir + "/binding.json";
@@ -111,6 +122,7 @@ export function attachWorker(
         .filter((p) => p.active && p.status === "expired")
         .map((p) => p.site),
       locked: forProject(project).locked,
+      presets: forPresets?.(project).list() ?? [],
       linked: binding?.projects.map((p) => p.projectId) ?? [],
       limit: slots.limit,
       projects: store.projects.map(({ id, name }) => ({ id, name })),
@@ -123,6 +135,22 @@ export function attachWorker(
   app.post("/team/project", async (req) =>
     metadata(selected(req) || store.projects[0]),
   );
+  app.post("/team/presets", async (req) => {
+    const project = selected(req);
+    assert(project, "项目不存在");
+    await dispatch(routes["/presets"], {
+      projectId: project.id,
+      action: req.body.action,
+      id: req.body.id,
+      site: req.body.site,
+      name: req.body.name,
+      username: req.body.username,
+      password: req.body.password,
+      keepPassword: req.body.keepPassword,
+      note: req.body.note,
+    });
+    return metadata(project);
+  });
   app.post("/team/create", async (req) => {
     assert(req.headers.origin === origin);
     const result = await dispatch(routes["/projects/create"], {
@@ -489,6 +517,7 @@ export function attachWorker(
         (!task.pr &&
           !task.routineId &&
           !task.dataPlan &&
+          !task.presetId &&
           !task.goal?.trim() &&
           !task.parentId);
       const goal =
@@ -544,6 +573,7 @@ export function attachWorker(
         } else
           proposal = await local("/generate", {
             dataPlan: task.dataPlan,
+            presetId: task.presetId,
             goal,
             sites: task.sites,
             scope,
@@ -686,6 +716,7 @@ export function attachWorker(
           if (task.planInputs) proposal.steps = task.planInputs;
           proposal.title = task.title;
           proposal.dataPlan = task.dataPlan || "";
+          if (task.presetId) proposal.presetId = task.presetId;
           // Attach the cloud ID before persisting. Recovery can never create a second run.
           routes["/run"](
             {
@@ -693,6 +724,7 @@ export function attachWorker(
               allRuns: () => store.projects.flatMap((p) => p.runs),
               base,
               sessions: forProject(state),
+              presets: forPresets?.(state),
             },
             proposal,
           );

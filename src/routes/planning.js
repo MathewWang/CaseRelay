@@ -10,7 +10,10 @@ import { feedbackDraft } from "../agents/feedback.js";
 export const planningRoutes = {
   "/feedback": feedbackDraft,
   "/github": listRefs,
-  async "/generate"({ state, base, sessions, save, agent, provider }, d) {
+  async "/generate"(
+    { state, base, sessions, presets, save, agent, provider },
+    d,
+  ) {
     const demo = !!d.demo;
     const blind = d.blind === true;
     if (blind) {
@@ -24,7 +27,17 @@ export const planningRoutes = {
     const urls = addresses({ env, demo, id: Date.now() }, base);
     assert(Object.keys(urls).length && short(d.goal), "请填写测试目标和站点");
     if (!demo) assert(!sessions.locked, "会话无法解密，请在项目设置重新加载");
-    const use = demo ? [] : sessions.sessionInfo();
+    let preset = null;
+    if (!demo && d.presetId) {
+      preset = presets?.get(d.presetId);
+      assert(
+        preset && urls[preset.site],
+        "所选测试账号预设不存在或与当前站点不匹配",
+      );
+    }
+    const use = demo
+      ? []
+      : sessions.sessionInfo().filter((k) => k !== preset?.site);
     const versions = demo ? {} : sessions.revisions();
     if (isDiscoveryCheck(d))
       return {
@@ -160,8 +173,8 @@ export const planningRoutes = {
           .chooseMenu(state.agent, goal, labels, route, image)
           .catch(() => ""),
     });
-    const loginRequired = Object.keys(outline).filter((site) =>
-      loginGate(outline[site].text),
+    const loginRequired = Object.keys(outline).filter(
+      (site) => site !== preset?.site && loginGate(outline[site].text),
     );
 
     const navigation = outline.admin?.navigation;
@@ -200,6 +213,16 @@ export const planningRoutes = {
             caseLimit: d.caseLimit,
             scope: short(d.scope),
             goal: String(d.goal).slice(0, 1500),
+            ...(preset
+              ? {
+                  preset: {
+                    site: preset.site,
+                    name: preset.name,
+                    hasPassword: !!preset.password,
+                    note: preset.note || "",
+                  },
+                }
+              : {}),
           },
           outline,
         );

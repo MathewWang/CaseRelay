@@ -72,6 +72,7 @@ const selected = ref(""),
   prDataPlan = ref(""),
   custom = ref(false),
   regression = ref(false),
+  presetId = ref(""),
   sites = ref<string[]>([]);
 const {
   date,
@@ -212,6 +213,7 @@ watch(selected, () => {
   pr.value = "";
   regression.value = !d?.repo;
   custom.value = false;
+  presetId.value = "";
   dataPlan.value = prDataPlan.value = "";
   reset();
   prMessage.value = "";
@@ -689,6 +691,9 @@ async function create() {
   const number = regression.value ? 0 : Number(pr.value.replace(/^#/, ""));
   if (!regression.value && (!Number.isSafeInteger(number) || number < 1))
     throw Error("请输入 PR 编号或选择回归测试");
+  const chosenPreset = (local.value?.presets || []).find(
+    (p) => p.id === presetId.value && sites.value.includes(p.site),
+  );
   const task = await team<Task>("create", {
     device: device.value!.id,
     projectId: device.value!.projectId,
@@ -696,6 +701,9 @@ async function create() {
     goal: goal.value,
     dataPlan: instructions,
     sites: sites.value,
+    ...(chosenPreset
+      ? { presetId: chosenPreset.id, presetName: chosenPreset.name }
+      : {}),
   });
   await wake();
   batch.value = "";
@@ -1370,6 +1378,33 @@ npm start</pre>
                     rows="3"
                   />
                 </label>
+                <label
+                  v-if="
+                    local &&
+                    attached === device?.id &&
+                    local.id === (device?.projectId || 'default') &&
+                    (local.presets || []).some((p) => sites.includes(p.site))
+                  "
+                  >登录流程测试 · 测试账号预设（可选）
+                  <select v-model="presetId">
+                    <option value="">不使用（复用已保存登录会话）</option>
+                    <option
+                      v-for="p in (local.presets || []).filter((x) =>
+                        sites.includes(x.site),
+                      )"
+                      :key="p.id"
+                      :value="p.id"
+                    >
+                      {{ p.name }} ·
+                      {{ p.site === "admin" ? "运营后台" : "Web" }}（{{
+                        p.accountHint
+                      }}）
+                    </option>
+                  </select>
+                </label>
+                <small v-if="presetId">
+                  所选站点将以未登录态打开，由本机安全注入账号密码测试登录流程，不上传明文凭据。
+                </small>
                 <template v-if="regression">
                   <section class="regression-mode">
                     <label

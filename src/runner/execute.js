@@ -3,7 +3,10 @@ import { executeScriptReview } from "./script-review.js";
 import { chromium } from "playwright-core";
 import { createSteps } from "../runner/steps.js";
 import { executeCases } from "../runner/cases.js";
-export async function executeRun(r, { base, dir, save, sessions, agent }) {
+export async function executeRun(
+  r,
+  { base, dir, save, sessions, presets, agent },
+) {
   let browser;
   Object.defineProperty(r, "_abort", {
     value: () => browser?.close().catch(() => {}),
@@ -25,7 +28,7 @@ export async function executeRun(r, { base, dir, save, sessions, agent }) {
       });
     await executeCases(
       r,
-      createSteps(r, { browser, base, dir, save, sessions }),
+      createSteps(r, { browser, base, dir, save, sessions, presets }),
     );
     if (r.goal && r.status === "failed" && !r.abortRequested) {
       r.analyzing = true;

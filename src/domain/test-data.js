@@ -1,5 +1,8 @@
 import { groupCases } from "./cases.js";
+import { accountMarkers } from "./plan.js";
 export const marker = "{{testData}}";
+export const loginAction =
+  /^(登录|登陆|立即登录|确认登录|下一步|继续|使用密码登录|账号密码登录|邮箱登录|手机号登录|Sign in|Log in|Login|Continue|Next)$/i;
 export function protect(condition, reason) {
   if (!condition)
     throw new Error("测试数据保护 · " + reason, { cause: "data-policy" });
@@ -25,9 +28,18 @@ export const dangerous =
 export function checkDataPlan(steps, instructions) {
   for (const g of groupCases(steps)) {
     let stage = "read";
+    let usedAccount = false;
     const verified = new Set();
     for (const s of steps.slice(g.start, g.end)) {
       const t = s.target || "";
+      if (
+        s.action === "fill" &&
+        (s.value === accountMarkers.username ||
+          s.value === accountMarkers.password)
+      ) {
+        usedAccount = true;
+        continue;
+      }
       if (s.action === "menu")
         protect(
           !dangerous.test(t) ||
@@ -62,6 +74,7 @@ export function checkDataPlan(steps, instructions) {
         stage = "named";
       }
       if (s.action === "click") {
+        if (usedAccount && loginAction.test(t)) continue;
         if (createEntry.test(t)) {
           protect(
             instructions?.trim() && s.site === "web" && stage === "read",

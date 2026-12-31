@@ -135,6 +135,7 @@ test("inline setup requires local consent and only returns project metadata", as
     });
   assert.equal((await post("/pair/authorize")).statusCode, 400);
   assert.equal((await post("/team/setup")).statusCode, 401);
+  assert.equal((await post("/team/presets")).statusCode, 401);
   approved = true;
   const { code } = (await post("/pair/authorize")).json();
   assert.ok(code);
@@ -155,6 +156,11 @@ test("inline setup requires local consent and only returns project metadata", as
   assert.equal(project.error, undefined);
   assert.equal(project.name, "Example");
   assert.equal(project.env.web, config.web);
+  const restore = { projectId: config.projectId, action: "restore" };
+  assert.equal((await post("/presets", restore, key)).statusCode, 403);
+  const restored = await post("/team/presets", restore, key);
+  assert.equal(restored.statusCode, 200);
+  assert.deepEqual(restored.json().presets, []);
   assert.ok(
     !("agent" in project || "runs" in project || "accounts" in project),
   );

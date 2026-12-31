@@ -30,6 +30,39 @@ try {
   await run("click", "详情", "", "第二行");
   await run("url", "#two");
   assert.equal(new URL(p.url()).hash, "#two");
+  await p.setContent(`<form method="post" onsubmit="event.preventDefault();location.hash='signed'">
+    <input placeholder="邮箱" type="email">
+    <input placeholder="密码" type="password">
+    <button>登录</button></form>`);
+  const preset = {
+    origin: new URL(url).origin,
+    site: "web",
+    username: "qa@example.test",
+    password: "fixture-only",
+  };
+  const state = {};
+  const login = (target, value, account = preset) =>
+    perform(
+      p,
+      { site: "web", action: value ? "fill" : "click", target, value },
+      url,
+      state,
+      account,
+    );
+  await assert.rejects(login("邮箱", "{{account.password}}"), /测试数据保护/);
+  await assert.rejects(
+    login("密码", "{{account.password}}", {
+      ...preset,
+      origin: "https://other.invalid",
+    }),
+    /测试数据保护/,
+  );
+  assert.equal(await p.getByPlaceholder("邮箱").inputValue(), "");
+  await login("邮箱", "{{account.username}}");
+  await login("密码", "{{account.password}}");
+  assert.equal(await p.getByPlaceholder("密码").inputValue(), preset.password);
+  await login("登录");
+  assert.equal(new URL(p.url()).hash, "#signed");
 } finally {
   await browser.close();
 }

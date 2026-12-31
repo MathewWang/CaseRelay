@@ -11,6 +11,11 @@ import { executeCases } from "../../src/runner/cases.js";
 import { runRoutes } from "../../src/routes/runs.js";
 import { openStore } from "../../src/storage/projects.js";
 import { createPlanner } from "../../src/agents/planner.js";
+import {
+  presetStore,
+  createPresets,
+  maskAccount,
+} from "../../src/storage/preset-store.js";
 
 test("plan validation supports hover, select, clear, url and scoped click", () => {
   const steps = validate(
@@ -286,4 +291,92 @@ test("incremental SQLite save persists updates and deletions across reopen", () 
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("presetStore encrypts credentials on disk, masks public view and supports add/remove", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "relay-preset-"));
+  const testKey = Buffer.alloc(32, 7);
+  try {
+    const store1 = createPresets(presetStore(dir, "default", () => testKey));
+    const pub = store1.add({
+      site: "web",
+      name: "测试账号",
+      username: "qa.user@example.com",
+      password: "SuperSecretPassword!",
+      note: "邮箱密码登录",
+    });
+    assert.equal(pub.name, "测试账号");
+    assert.equal(pub.accountHint, "qa***@example.com");
+    assert.equal(pub.hasPassword, true);
+    assert.equal("password" in pub, false);
+    assert.equal("username" in pub, false);
+    assert.equal(maskAccount("13800138000"), "13***00");
+
+    // Raw encrypted file must not leak plaintext credentials
+    const raw = fs.readFileSync(path.join(dir, "presets", "default.bin"));
+    assert.equal(raw.includes("SuperSecretPassword!"), false);
+    assert.equal(raw.includes("qa.user@example.com"), false);
+
+    // Reload across reopen
+    const store2 = createPresets(presetStore(dir, "default", () => testKey));
+    assert.equal(store2.list().length, 1);
+    const full = store2.get(pub.id);
+    assert.equal(full.username, "qa.user@example.com");
+    assert.equal(full.password, "SuperSecretPassword!");
+
+    // Reject duplicate name on same site
+    assert.throws(
+      () =>
+        store2.add({
+          site: "web",
+          name: "测试账号",
+          username: "other@example.com",
+        }),
+      /同名/,
+    );
+
+    store2.remove(pub.id);
+    assert.equal(store2.list().length, 0);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("account preset placeholders pass plan validation and data policy while raw passwords stay blocked", () => {
+  const loginSteps = validate(
+    [
+      { site: "web", action: "open", caseName: "密码登录" },
+      {
+        site: "web",
+        action: "fill",
+        target: "邮箱",
+        value: "{{account.username}}",
+        caseName: "密码登录",
+      },
+      {
+        site: "web",
+        action: "fill",
+        target: "密码",
+        value: "{{account.password}}",
+        caseName: "密码登录",
+      },
+      { site: "web", action: "click", target: "登录", caseName: "密码登录" },
+      { site: "web", action: "see", target: "欢迎回来", caseName: "密码登录" },
+    ],
+    ["web"],
+  );
+  assert.doesNotThrow(() => checkDataPlan(loginSteps, ""));
+
+  assert.throws(
+    () =>
+      validate(
+        [
+          { site: "web", action: "open" },
+          { site: "web", action: "fill", target: "密码", value: "plain123" },
+          { site: "web", action: "see", target: "ok" },
+        ],
+        ["web"],
+      ),
+    /手动登录/,
+  );
 });

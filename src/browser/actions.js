@@ -11,11 +11,19 @@ import {
   marker,
   protect,
   filterField,
+  loginAction,
   dangerous,
 } from "../domain/test-data.js";
+import { accountMarkers } from "../domain/plan.js";
 import { assert as ensure } from "../domain/validation.js";
 import { visitMenu } from "../browser/navigation.js";
-export async function perform(page, c, url, state = dataContext()) {
+export async function perform(
+  page,
+  c,
+  url,
+  state = dataContext(),
+  preset = null,
+) {
   if (state)
     c = {
       ...c,
@@ -99,6 +107,31 @@ export async function perform(page, c, url, state = dataContext()) {
       throw Error(
         "匹配到 " + count + " 个可见目标「" + target + "」，需补充定位范围",
       );
+    if (
+      state?.loginField &&
+      preset?.site === c.site &&
+      loginAction.test(target)
+    ) {
+      const button = await locator.elementHandle();
+      protect(
+        await button.evaluate(
+          (el, field) =>
+            el.matches("button,[role=button],input[type=submit]") &&
+            !el.closest("a,[role=link]") &&
+            field.isConnected &&
+            field.ownerDocument === el.ownerDocument &&
+            (el.form || el.closest("form")) === field.form &&
+            (!field.form ||
+              new URL(field.form.action).origin === location.origin) &&
+            (!el.hasAttribute("formaction") ||
+              new URL(el.formAction).origin === location.origin),
+          state.loginField,
+        ),
+        "请核对登录按钮和登录表单",
+      );
+      delete state.loginField;
+      return button.click();
+    }
     if (state) await readClick(locator, target);
     await locator.click();
   } else if (action === "hover") {
@@ -178,6 +211,41 @@ export async function perform(page, c, url, state = dataContext()) {
       .or(page.getByRole("textbox", { name: target, exact: true }))
       .filter({ visible: true });
     await el.waitFor();
+    const isAccountUser = value === accountMarkers.username;
+    const isAccountPass = value === accountMarkers.password;
+    if (isAccountUser || isAccountPass) {
+      ensure(
+        preset && preset.site === c.site,
+        "未找到该站点的测试账号预设，请在项目设置中配置",
+      );
+      const secret = isAccountUser ? preset.username : preset.password;
+      ensure(
+        secret,
+        isAccountPass
+          ? "所选测试账号预设未配置密码"
+          : "所选测试账号预设缺少账号",
+      );
+      const field = await el.elementHandle();
+      protect(
+        preset.origin === new URL(url).origin &&
+          (await field.evaluate(
+            (node, pass) =>
+              node instanceof HTMLInputElement &&
+              (pass
+                ? node.type === "password"
+                : ["text", "email", "tel"].includes(node.type)) &&
+              (!node.form ||
+                new URL(node.form.action).origin === location.origin),
+            isAccountPass,
+          )),
+        "请核对测试账号所属站点及登录输入框类型",
+      );
+      await field.fill(secret).catch(() => {
+        throw Error("测试账号填写失败，请检查登录表单");
+      });
+      if (state) state.loginField = field;
+      return;
+    }
     ensure((await el.getAttribute("type")) !== "password", "密码需手动输入");
     if (state) return guardedFill(page, c, state, el);
     await el.fill(value);

@@ -1,5 +1,9 @@
 import { assert as ensure } from "../domain/validation.js";
 export const maxSteps = 48;
+export const accountMarkers = {
+  username: "{{account.username}}",
+  password: "{{account.password}}",
+};
 export const actions = {
   open: "打开站点",
   reload: "刷新页面",
@@ -53,7 +57,8 @@ export function validate(steps, sites) {
     );
     ensure(
       !["fill", "clear", "select"].includes(action) ||
-        !/密码|password|验证码|token/i.test(target),
+        !/密码|password|验证码|token/i.test(target) ||
+        (action === "fill" && value === accountMarkers.password),
       "请使用手动登录",
     );
     const label =

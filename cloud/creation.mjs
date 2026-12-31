@@ -264,6 +264,11 @@ async function createTask(user, name, b) {
   }
   if (trigger && !refresh && routine.confirmedId)
     return get("tasks", routine.confirmedId);
+  const presetId =
+    typeof b.presetId === "string" && /^[a-f0-9-]{36}$/.test(b.presetId)
+      ? b.presetId
+      : undefined;
+  const presetName = presetId ? short(b.presetName).slice(0, 40) : undefined;
   const makeTask = (pr, id, created) => ({
     id,
     created,
@@ -275,6 +280,7 @@ async function createTask(user, name, b) {
     sites,
     pr,
     dataPlan,
+    ...(presetId ? { presetId, presetName } : {}),
     goal: short(b.goal),
     ...(trigger
       ? {

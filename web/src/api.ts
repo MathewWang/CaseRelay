@@ -7,6 +7,7 @@ type Responses = {
   agent: Project;
   "agent-status": { ok: boolean; version: string };
   accounts: Project;
+  presets: Project;
   login: unknown;
   capture: Site[];
   logout: Site[];

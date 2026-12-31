@@ -44,7 +44,7 @@ export function attachDiagnostics(page) {
   return state;
 }
 
-export function createSteps(r, { browser, sessions, base, dir, save }) {
+export function createSteps(r, { browser, sessions, presets, base, dir, save }) {
   async function prepare() {
     const urls = addresses(r, base);
     const pages = r.goal
@@ -102,7 +102,9 @@ export function createSteps(r, { browser, sessions, base, dir, save }) {
       res.label = c.label.replaceAll("{{testData}}", runtime.data.key);
     }
     try {
-      if (r.goal) await perform(p, c, urls[c.site], runtime.data || null);
+      const preset = r.presetId ? presets?.get(r.presetId) : null;
+      if (r.goal)
+        await perform(p, c, urls[c.site], runtime.data || null, preset);
       else if (c.kind === "post") {
         await admin.goto(base + "/admin?id=" + r.id + (r.bug ? "&bug" : ""));
         await admin.getByPlaceholder("活动标题").fill(name);

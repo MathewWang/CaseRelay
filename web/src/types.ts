@@ -11,6 +11,15 @@ export interface Account {
   status: "checked" | "saved" | "expired";
   name: string;
 }
+export interface AccountPreset {
+  id: string;
+  site: Site;
+  name: string;
+  accountHint: string;
+  hasPassword: boolean;
+  note: string;
+  savedAt: number;
+}
 export interface Step {
   site: Site;
   caseName: string;
@@ -128,6 +137,7 @@ export interface Project {
     files: string;
   };
   accounts: Account[];
+  presets?: AccountPreset[];
   sessions: Site[];
   sessionLocked: boolean;
   projects: { id: string; name: string; count: number }[];

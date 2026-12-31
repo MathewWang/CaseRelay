@@ -27,4 +27,16 @@ export const accountRoutes = {
     sessions.clearSessions();
     return [];
   },
+  "/presets"({ state, presets, view }, d) {
+    if (d.action === "add" || d.action === "upsert") {
+      assert(
+        ["web", "admin"].includes(d.site) && state.env[d.site],
+        "请先配置站点",
+      );
+      presets[d.action]({ ...d, origin: new URL(state.env[d.site]).origin });
+    } else if (d.action === "remove") presets.remove(d.id);
+    else if (d.action === "restore") presets.restore();
+    else throw Error("未知预设操作");
+    return view(state);
+  },
 };
