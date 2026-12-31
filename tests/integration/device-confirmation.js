@@ -110,6 +110,8 @@ try {
   await page.getByText("执行设备", { exact: true }).click();
   const unlink = button("解除设备");
   const modal = page.getByRole("dialog", { name: "解除设备关联？" });
+  assert(!(await unlink.isVisible()));
+  await page.locator("summary").filter({ hasText: "设备管理" }).click();
   await unlink.click();
   await modal.waitFor();
   assert.equal(

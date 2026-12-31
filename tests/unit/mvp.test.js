@@ -184,6 +184,13 @@ test("one device keeps both project bindings and its limit after restart", async
   );
   const device = crypto.randomUUID(),
     token = "a".repeat(64);
+  let available = true;
+  const provider = {
+    connection: async () => ({
+      ok: available,
+      version: available ? "test" : "Agent 未登录",
+    }),
+  };
   const configs = [];
   t.mock.method(globalThis, "fetch", async (_url, opts) => {
     const body = JSON.parse(opts.body);
@@ -197,7 +204,13 @@ test("one device keeps both project bindings and its limit after restart", async
     return Response.json({ tasks: [] });
   });
   async function connect() {
-    const app = createApp({ dir, port, origin, consent: async () => true });
+    const app = createApp({
+      dir,
+      port,
+      origin,
+      provider,
+      consent: async () => true,
+    });
     let key = "";
     const post = async (url, payload = {}) => {
       const r = await app.inject({
@@ -291,6 +304,43 @@ test("one device keeps both project bindings and its limit after restart", async
     [true, false],
   );
   assert.deepEqual(JSON.parse(binding.projects[1].config)[1], saved.env);
+  const switchTo = {
+    device,
+    projectId: id,
+    agentOnly: true,
+    kind: "antigravity",
+  };
+  assert.equal(saved.canSwitchAgent, true);
+  await assert.rejects(
+    next.post("/team/setup", { ...switchTo, device: "other" }),
+    /设备关联/,
+  );
+  available = false;
+  await assert.rejects(next.post("/team/setup", switchTo), /未登录/);
+  assert.equal(
+    (await next.post("/team/project", { projectId: id })).agentKind,
+    "codex",
+  );
+  available = true;
+  const changed = await next.post("/team/setup", {
+    ...switchTo,
+    web: "https://wrong.example.com",
+    name: "ignored",
+  });
+  assert.deepEqual(changed, { ...saved, agentKind: "antigravity" });
+  assert.equal(
+    (await next.post("/team/project", { projectId: "default" })).agentKind,
+    "codex",
+  );
+  const after = JSON.parse(fs.readFileSync(dir + "/binding.json"));
+  assert.deepEqual(after.projects[0], binding.projects[0]);
+  assert.equal(after.device, binding.device);
+  assert.equal(after.projects[1].images, binding.projects[1].images);
+  assert.equal(JSON.parse(after.projects[1].config)[2].kind, "antigravity");
+  assert.deepEqual(
+    await next.post("/team/setup", { ...switchTo, kind: "codex" }),
+    saved,
+  );
   await next.app.close();
 });
 

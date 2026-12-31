@@ -32,6 +32,12 @@ function validateUrl(s, port) {
 }
 
 export function validateSettings(store, state, port, d) {
+  const selected = selectAgent(state.agent, d.kind);
+  const agent =
+    selected === state.agent
+      ? selected
+      : state.agentProfiles?.[d.kind] || selected;
+  if (d.agentOnly) return { name: state.name, env: state.env, agent };
   const nextName =
     d.setupName === undefined
       ? state.name
@@ -47,13 +53,7 @@ export function validateSettings(store, state, port, d) {
     !env.repo || /^[\w.-]+\/[\w.-]+$/.test(env.repo),
     "仓库格式为 owner/repo",
   );
-  const agent = selectAgent(state.agent, d.kind);
-  return {
-    name: nextName,
-    env,
-    agent:
-      agent === state.agent ? agent : state.agentProfiles?.[d.kind] || agent,
-  };
+  return { name: nextName, env, agent };
 }
 function changeAgent(state, next) {
   const previous = state.agent.kind || "codex";

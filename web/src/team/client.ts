@@ -1,4 +1,5 @@
 export type Project = {
+  canSwitchAgent?: boolean;
   agentKind?: "codex" | "antigravity";
   id: string;
   name: string;

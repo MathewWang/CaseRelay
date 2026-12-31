@@ -103,6 +103,7 @@ export function attachWorker(
       id,
       name,
       agentKind: project.agent.kind || "codex",
+      canSwitchAgent: true,
       env: { web: env.web, admin: env.admin, repo: env.repo },
       sessions: forProject(project).sessionInfo(),
       expired: forProject(project)
@@ -142,7 +143,19 @@ export function attachWorker(
   app.post("/team/setup", async (req) => {
     const project = selected(req);
     assert(project, "项目不存在");
-    const { name, web, admin, repo } = req.body;
+    const { kind, device, agentOnly } = req.body;
+    const checkBinding = () => {
+      if (!agentOnly) return;
+      assert(
+        binding &&
+          binding.device === device &&
+          binding.projects.some((p) => p.projectId === project.id),
+        "设备关联已变化，请重新打开执行设备",
+      );
+      assert(["codex", "antigravity"].includes(kind), "不支持的 Agent");
+    };
+    checkBinding();
+    const { name, web, admin, repo } = agentOnly ? project.env : req.body;
     assert(
       typeof web === "string" &&
         typeof admin === "string" &&
@@ -153,26 +166,22 @@ export function attachWorker(
       !project.runs.some((r) => !r.end || r.analyzing),
       "项目有未完成任务，请稍后修改",
     );
-    const kind = req.body.kind;
     if (kind !== undefined && kind !== (project.agent.kind || "codex")) {
       const status = await dispatch(routes["/agent-status"], {
         projectId: project.id,
         kind,
       });
       assert(status.ok, status.version);
+      checkBinding();
       assert(
         !project.runs.some((r) => !r.end || r.analyzing),
         "项目有未完成任务，请稍后修改",
       );
     }
-    const fields = {
-      projectId: project.id,
-      setupName: name,
-      web,
-      admin,
-      repo,
-      kind,
-    };
+    // A connection probe can take seconds. Use only the current local settings.
+    const fields = agentOnly
+      ? { projectId: project.id, kind, agentOnly: true }
+      : { projectId: project.id, setupName: name, web, admin, repo, kind };
     const previous = binding?.projects;
     const linked = previous?.find((p) => p.projectId === project.id);
     if (linked) {

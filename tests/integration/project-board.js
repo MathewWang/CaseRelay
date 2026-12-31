@@ -36,9 +36,12 @@ try {
     },
     sessions: ["web", "admin"],
     agentKind: "codex",
+    canSwitchAgent: true,
     linked: ["default", "second"],
   };
-  const calls = [];
+  const calls = [],
+    switches = [];
+  let agyReady = false;
   await page.route("**/*", async (route) => {
     const request = route.request(),
       path = new URL(request.url()).pathname;
@@ -77,8 +80,16 @@ try {
       return ok(second);
     }
     if (path === "/agent-status") {
+      assert.equal(body.projectId, "second");
+      if (body.kind === "codex") return ok({ ok: true, version: "Codex test" });
+      if (!agyReady) return ok({ ok: false, version: "请登录 agy" });
       assert.equal(body.kind, "antigravity");
       return ok({ ok: true, version: "Antigravity test" });
+    }
+    if (path === "/team/setup" && body.agentOnly) {
+      switches.push(body);
+      second.agentKind = body.kind;
+      return ok(second);
     }
     if (path === "/team/setup") {
       if (body.projectId === "second") {
@@ -155,6 +166,35 @@ try {
   assert.equal(await page.locator(".shelf .entry").count(), 0);
   assert.equal(await page.locator(".toolbar input").inputValue(), "");
   assert.equal(calls.at(-1), "runner/second");
+  // Local runner still defaults to First. Only the selected project may be changed.
+  await page.getByText("执行设备", { exact: true }).click();
+  const agents = page.getByRole("group", { name: "本机 Agent" });
+  await agents.getByText("Second", { exact: true }).waitFor();
+  await agents.getByText("请登录 agy").waitFor();
+  assert.equal(
+    await agents.getByRole("button", { name: "切换到 Antigravity" }).count(),
+    0,
+  );
+  agyReady = true;
+  await agents.getByRole("button", { name: "重新检测 Antigravity" }).click();
+  await agents.getByRole("button", { name: "切换到 Antigravity" }).click();
+  await agents.getByText(/已切换到 Antigravity/).waitFor();
+  await page.getByRole("button", { name: "关闭窗口" }).click();
+  await page.getByText("执行设备", { exact: true }).click();
+  await agents.locator(".chosen").getByText("Antigravity").waitFor();
+  await agents.getByRole("button", { name: "切换到 Codex" }).click();
+  await agents.getByText(/已切换到 Codex/).waitFor();
+  assert.deepEqual(
+    switches,
+    ["antigravity", "codex"].map((kind) => ({
+      projectId: "second",
+      device: "runner",
+      agentOnly: true,
+      kind,
+    })),
+  );
+  assert.deepEqual(siteCalls, []);
+  await page.getByRole("button", { name: "关闭窗口" }).click();
   await page.reload();
   await page.getByText("Second test").waitFor();
   await picker.click();

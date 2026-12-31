@@ -40,6 +40,7 @@ import RoutineManager from "./RoutineManager.vue";
 import CaseLibrary from "./CaseLibrary.vue";
 import PlanEditor from "./PlanEditor.vue";
 import BatchReview from "./BatchReview.vue";
+import AgentSwitcher from "./AgentSwitcher.vue";
 import DeviceRecovery from "./DeviceRecovery.vue";
 import ProjectSetup from "./ProjectSetup.vue";
 import { runner, redeem } from "../connection";
@@ -279,6 +280,7 @@ async function switchProject(key: string) {
     throw e;
   }
 }
+const switchingAgent = ref(false);
 const onboarding = ref(false);
 const managing = ref(false);
 const targetLocal = computed(() => device.value?.projectId || "default");
@@ -468,7 +470,7 @@ async function revoke(d: Device) {
     hint:
       d.used && live(d)
         ? "设备正在执行任务，解除后可能无法回传结果。建议等任务结束后再操作。"
-        : "只想更换 Agent？在项目菜单中打开「项目设置与登录」，点击「修改项目配置」即可切换。",
+        : "只想换 Agent？请取消，在项目关联电脑的「执行设备 → 本机 Agent」中切换。",
     action: "确认解除",
   });
   if (!accepted) return;
@@ -972,49 +974,6 @@ async function readPR() {
           <template v-else
             ><div class="body" :inert="busy">
               <template v-if="drawer === 'bind'">
-                <template v-if="!onboarding && !managing"
-                  ><h3 v-if="mine.length">我的设备</h3>
-                  <div v-for="d in mine" :key="d.id" class="item">
-                    <div class="grow">
-                      <b
-                        >{{
-                          d.id === attached
-                            ? "这台电脑"
-                            : d.name + " 的设备 · " + d.id.slice(0, 6)
-                        }}
-                        · {{ live(d) ? "在线" : "离线" }}</b
-                      >
-                      <p>
-                        {{ (d.projects || [d]).length }} 个项目 ·
-                        {{
-                          live(d)
-                            ? (d.used || 0) +
-                              " / " +
-                              (d.limit || 1) +
-                              " 并发使用中"
-                            : "等待设备上线"
-                        }}
-                      </p>
-                      <p
-                        v-for="t in allTargets.filter((t) => t.id === d.id)"
-                        :key="t.key"
-                        class="row"
-                      >
-                        <span class="grow">{{ t.project }}</span><small>{{
-                          projectStatus(d, t.projectId)
-                        }}</small>
-                      </p>
-                      <DeviceRecovery
-                        v-if="local"
-                        :key="d.id + attached"
-                        :device="d"
-                        :attached="attached"
-                        @done="(id) => run(() => restored(d, id))"
-                      />
-                    </div>
-                    <button @click="revoke(d)">解除设备</button>
-                  </div>
-                </template>
                 <h3 v-if="managing">{{ device?.project }}</h3>
                 <div v-if="!local">
                   <p v-if="revokedHere" class="hint" role="status">
@@ -1154,34 +1113,29 @@ npm start</pre>
                   >
                 </template>
                 <template v-else>
-                  <h3>本机 Agent 已连接</h3>
-                  <label
-                    >并发任务数
-                    <div class="row">
-                      <select v-model.number="limit">
-                        <option v-for="n in 4" :key="n" :value="n">
-                          {{ n }} 个任务{{ n === 2 ? "（默认）" : "" }}
-                        </option>
-                      </select>
-                      <button
-                        v-if="attached"
-                        :disabled="limit === local.limit"
-                        @click="run(setLimit)"
-                      >
-                        保存并发设置
-                      </button>
-                    </div></label
-                  >
-                  <small
-                    >不同项目可并行，同一项目依次执行。调低上限不会中断已开始的任务。</small
-                  >
-                  <div class="hint row between" style="margin-top: 14px">
-                    <small class="grow"
-                      >测试项目的站点配置、登录会话与新建关联已移至左上角项目菜单。</small
+                  <AgentSwitcher
+                    v-if="device && device.id === attached"
+                    :key="selected"
+                    :project-id="targetLocal"
+                    :device="device.id"
+                    :name="device.project"
+                    @switching="switchingAgent = $event"
+                  />
+                  <p v-else-if="attached" class="hint">
+                    请在当前项目关联的电脑上切换
+                    Agent，或从项目菜单选择这台电脑已关联的项目。
+                  </p>
+                  <h3 v-else>本机已连接</h3>
+                  <div class="row between localLinks" :inert="switchingAgent">
+                    <button
+                      v-if="device && device.id === attached"
+                      @click="run(openSettings)"
                     >
+                      项目设置与登录
+                    </button>
                     <button
                       v-if="
-                        local.projects.some(
+                        local.projects?.some(
                           (p) => !local!.linked.includes(p.id),
                         )
                       "
@@ -1194,14 +1148,85 @@ npm start</pre>
                     </button>
                   </div>
                 </template>
-                <h3 v-if="!onboarding && !managing">团队设备</h3>
-                <p
-                  v-for="d in onboarding || managing ? [] : board.devices"
-                  :key="d.id"
+                <details
+                  v-if="!onboarding && !managing"
+                  :inert="switchingAgent"
+                  class="deviceAdmin"
                 >
-                  {{ d.name }} · {{ (d.projects || [d]).length }} 个项目 ·
-                  {{ live(d) ? "在线" : "离线" }}
-                </p>
+                  <summary>
+                    设备管理<span>并发设置、备份与解除关联</span>
+                  </summary>
+                  <template v-if="local && ownRunner">
+                    <h3>本机执行设置</h3>
+                    <label
+                      >并发任务数
+                      <div class="row">
+                        <select v-model.number="limit">
+                          <option v-for="n in 4" :key="n" :value="n">
+                            {{ n }} 个任务{{ n === 2 ? "（默认）" : "" }}
+                          </option>
+                        </select>
+                        <button
+                          v-if="attached"
+                          :disabled="limit === local.limit"
+                          @click="run(setLimit)"
+                        >
+                          保存并发设置
+                        </button>
+                      </div></label
+                    >
+                    <small
+                      >不同项目可并行，同一项目依次执行。调低上限不会中断已开始的任务。</small
+                    >
+                  </template>
+                  <h3 v-if="mine.length">我的设备</h3>
+                  <div v-for="d in mine" :key="d.id" class="item">
+                    <div class="grow">
+                      <b
+                        >{{
+                          d.id === attached
+                            ? "这台电脑"
+                            : d.name + " 的设备 · " + d.id.slice(0, 6)
+                        }}
+                        · {{ live(d) ? "在线" : "离线" }}</b
+                      >
+                      <p>
+                        {{ (d.projects || [d]).length }} 个项目 ·
+                        {{
+                          live(d)
+                            ? (d.used || 0) +
+                              " / " +
+                              (d.limit || 1) +
+                              " 并发使用中"
+                            : "等待设备上线"
+                        }}
+                      </p>
+                      <p
+                        v-for="t in allTargets.filter((t) => t.id === d.id)"
+                        :key="t.key"
+                        class="row"
+                      >
+                        <span class="grow">{{ t.project }}</span><small>{{
+                          projectStatus(d, t.projectId)
+                        }}</small>
+                      </p>
+                      <DeviceRecovery
+                        v-if="local"
+                        :key="d.id + attached"
+                        :device="d"
+                        :attached="attached"
+                        @done="(id) => run(() => restored(d, id))"
+                      />
+                    </div>
+                    <button class="unlink" @click="revoke(d)">解除设备</button>
+                  </div>
+
+                  <h3 v-if="board.devices.length">团队设备</h3>
+                  <p v-for="d in board.devices" :key="d.id">
+                    {{ d.name }} · {{ (d.projects || [d]).length }} 个项目 ·
+                    {{ live(d) ? "在线" : "离线" }}
+                  </p>
+                </details>
               </template>
               <template v-else-if="drawer === 'task'">
                 <label
@@ -1743,6 +1768,32 @@ npm start</pre>
   </div>
 </template>
 <style scoped>
+.localLinks {
+  margin: 14px 0 22px;
+}
+.localLinks button {
+  font-size: 13px;
+}
+.body .deviceAdmin {
+  border-top: 1px solid var(--l);
+  margin-top: 20px;
+  padding: 18px 0;
+}
+.deviceAdmin summary {
+  font-weight: 600;
+}
+.deviceAdmin summary span {
+  display: inline-block;
+  font-size: 12px;
+  color: #69748b;
+  font-weight: 400;
+  margin-left: 10px;
+}
+.unlink {
+  color: #b6384b;
+  font-size: 13px;
+}
+
 .runTime {
   font-size: 13px;
   margin: 5px 0 14px;
