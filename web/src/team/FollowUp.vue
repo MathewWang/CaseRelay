@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { scriptRecipe } from "../../../src/domain/script-recipe.js";
+import { editScene, scriptRecipe } from "../../../src/domain/script-recipe.js";
 import { discoveryItem } from "../../../src/domain/discovery.js";
 import CaseRecord from "./CaseRecord.vue";
 import SkipDialog from "./SkipDialog.vue";
@@ -18,6 +18,8 @@ const emit = defineEmits<{
   resolve: [action: string, index: number, note: string];
 }>();
 const notes = ref<Record<number, string>>({});
+const manual = ref<number>();
+const evidence = ref<Record<number, string>>({});
 const quick = "页面正常加载就行";
 const selected = ref<number>();
 const items = computed(() => props.task.report?.pending || []);
@@ -115,10 +117,18 @@ function confirmSkip(note: string) {
           >验证失败</span
         >
         <span v-else-if="item" class="pill" :class="item.result || 'review'">{{
-          item.active
-            ? activity[item.result!] || "补测进行中"
-            : outcomes[item.result!] ||
-              (item.original ? "待重测" : "待补充测试条件")
+          item.manual
+            ? item.result === "passed"
+              ? "人工通过"
+              : "人工失败"
+            : item.active
+              ? activity[item.result!] || "补测进行中"
+              : outcomes[item.result!] ||
+                (item.original
+                  ? "待重测"
+                  : editScene(task, item)
+                    ? "可自动补测"
+                    : "待补充测试条件")
         }}</span>
         <span v-else-if="c" class="pill" :class="c.status">{{
           c.status === "passed"
@@ -144,6 +154,8 @@ function confirmSkip(note: string) {
       >
         {{ item.note }}
       </p>
+      <p v-if="item?.manual">{{ item.verifiedBy }} · {{ item.note }}</p>
+      <p v-else-if="item?.result === 'failed'">{{ item.note }}</p>
       <p v-if="!item && c?.reason && c.status !== 'passed'">{{ c.reason }}</p>
       <template v-if="item && !final(item.result)">
         <button
@@ -177,6 +189,7 @@ function confirmSkip(note: string) {
           <details
             v-if="
               item.needs &&
+              !editScene(task, item) &&
               !item.original &&
               !final(item.result) &&
               !item.active &&
@@ -190,8 +203,26 @@ function confirmSkip(note: string) {
           <p v-if="item.note && !discoveryItem(task, item)">{{ item.note }}</p>
           <template v-if="canAct && !item.active && !final(item.result)">
             <template v-if="task.dataPlan === scriptRecipe">
-              <p>
-                分阶段剧本流程无法单独补跑这一项。可点击「跳过此项」，在原因中记录人工核验结果或暂时无法验证的原因。
+              <div class="editor" v-if="editScene(task, item)">
+                <b>自动补测 · 只操作新建剧本</b>
+                <p>
+                  自动创建并审核独立剧本，后台修改{{
+                    editScene(task, item) === "opening" ? "开场白" : "简介"
+                  }}后提审一次，检查冲突和新增版本，再设为私密。
+                </p>
+                <p class="tip">
+                  生成方案不消耗头像额度。确认并手动开始后生成 1
+                  张头像，剧本会短暂公开。
+                </p>
+                <button
+                  class="primary"
+                  @click="emit('resolve', 'supplement', i, '')"
+                >
+                  生成自动补测用例
+                </button>
+              </div>
+              <p v-else>
+                暂时无法安全执行此操作。可以人工记录结果，或跳过并保留未测试标记。
               </p>
               <button @click="selected = i">跳过此项</button>
             </template>
@@ -249,6 +280,37 @@ function confirmSkip(note: string) {
                 <button @click="selected = i">跳过此项</button>
               </div>
             </div>
+            <template v-if="!item.original">
+              <button
+                class="ghost quick"
+                @click="manual = manual === i ? undefined : i"
+              >
+                人工核验
+              </button>
+              <div v-if="manual === i" class="editor">
+                <label
+                  >核验依据<textarea
+                    v-model="evidence[i]"
+                    maxlength="180"
+                    rows="2"
+                    placeholder="记录实际结果，团队可见。请勿填写密码或验证码。"
+                  ></textarea>
+                </label>
+                <div class="row">
+                  <button
+                    v-for="(label, action) in {
+                      manualPass: '记录为通过',
+                      manualFail: '记录为失败',
+                    }"
+                    :key="action"
+                    :disabled="!evidence[i]?.trim()"
+                    @click="emit('resolve', action, i, evidence[i].trim())"
+                  >
+                    {{ label }}
+                  </button>
+                </div>
+              </div></template
+            >
           </template>
         </template></template
       >

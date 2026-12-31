@@ -1,4 +1,5 @@
 import { clean, brief, eventFor } from "./conversation.mjs";
+import { scriptRecipe, editScene } from "../src/domain/script-recipe.js";
 import { discoveryItem } from "../src/domain/discovery.js";
 import {
   appendScenario,
@@ -332,6 +333,8 @@ async function team(user, name, b) {
       return {};
     }
     case "supplement":
+    case "manualPass":
+    case "manualFail":
     case "skipPending":
     case "finish": {
       const old = await get("tasks", b.id);
@@ -359,6 +362,11 @@ async function team(user, name, b) {
           "此项已处理，请刷新",
         );
         if (b.action === "supplement") {
+          const scriptCheck = editScene(old, item);
+          check(
+            old.dataPlan !== scriptRecipe || scriptCheck,
+            "该场景没有可安全执行的编辑提审路径，请人工核验",
+          );
           const d = await get("devices", old.device);
           const target = (d?.projects || [d]).find(
             (p) => p && p.projectId === old.projectId,
@@ -374,6 +382,8 @@ async function team(user, name, b) {
           const task = {
             id,
             parentId: old.id,
+            scriptCheck,
+            scriptNote: scriptCheck ? note : undefined,
             retryIndex: !note ? item.caseIndex : undefined,
             loadScope: loadScope(old, item, note),
             discovery: !note && discoveryItem(old, item),
@@ -416,13 +426,34 @@ async function team(user, name, b) {
           await put("tasks", id, task, undefined, { old, next });
           return task;
         }
-        check(note, "请填写跳过原因");
-        Object.assign(item, { result: "skipped", note });
+        if (b.action === "skipPending") {
+          check(note, "请填写跳过原因");
+          Object.assign(item, { result: "skipped", note });
+        } else {
+          check(note && !item.original, "仅对尚未覆盖的场景填写人工核验依据");
+          Object.assign(item, {
+            result: b.action === "manualPass" ? "passed" : "failed",
+            manual: true,
+            verifiedAt: Date.now(),
+            verifiedBy: name,
+            limited: false,
+            note,
+          });
+        }
       }
       const updated = summarize(next);
       await put("tasks", old.id, updated, old, undefined, undefined, {
         role: "user",
-        text: clean("跳过 · " + (item?.name || "剩余项") + " · " + note),
+        text: clean(
+          (item?.manual
+            ? item.result === "passed"
+              ? "人工通过 · "
+              : "人工失败 · "
+            : "跳过 · ") +
+            (item?.name || "剩余项") +
+            " · " +
+            note,
+        ),
       });
       return present(updated);
     }
@@ -1233,6 +1264,13 @@ async function runner(token, b) {
     (task.instruction || "") === (b.instruction || ""),
     "要求已变更，请重新领取",
   );
+  if (task.scriptCheck && b.status === "review")
+    check(
+      b.report?.inputs?.some(
+        (s) => s.action === "stage" && s.target === "revision",
+      ),
+      "请先更新本机 Runner",
+    );
   const updated = {
     ...task,
     liveCase: b.status === "running" ? short(b.liveCase) : undefined,

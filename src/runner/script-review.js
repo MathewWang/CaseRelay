@@ -20,6 +20,9 @@ const stages = {
   },
   approve: ui.approve,
   approved: ui.approved,
+  description: (s) => ui.edit(s, "简介"),
+  opening: (s) => ui.edit(s, "开场白"),
+  revision: ui.revision,
   clean: ui.clean,
   verify: ui.all,
 };
@@ -64,6 +67,7 @@ export async function runStages(r, s, save, actions) {
   };
   r.cases = [group];
   const errors = [];
+  let failed = false;
   for (const c of r.plan) {
     const out = { label: c.label, ok: false };
     const cleanup = c.target === "clean" && s.id;
@@ -75,8 +79,11 @@ export async function runStages(r, s, save, actions) {
         await actions[c.target](s);
         out.ok = true;
       } catch (e) {
+        if (e.cause === "verification") failed = true;
         out.error =
-          e.cause === "data-policy" || e.message.includes("登录会话")
+          e.cause === "verification" ||
+          e.cause === "data-policy" ||
+          e.message.includes("登录会话")
             ? e.message
             : "页面未达到预期状态，请检查登录或控件";
         errors.push(c.label + " · " + out.error);
@@ -98,6 +105,6 @@ export async function runStages(r, s, save, actions) {
   r.status =
     group.status =
     attempt.status =
-      errors.length ? "blocked" : "passed";
+      failed ? "failed" : errors.length ? "blocked" : "passed";
   if (r.status === "passed" && r.pending?.length) r.status = "partial";
 }

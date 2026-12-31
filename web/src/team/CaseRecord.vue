@@ -80,6 +80,9 @@ async function load(event: Event) {
         查看上次补测
       </button>
     </template>
+    <p v-if="item?.manual && item.verifiedAt">
+      人工核验 · {{ item.verifiedBy }} · {{ stamp(item.verifiedAt) }}
+    </p>
     <p v-if="item?.note">{{ item.note }}</p>
   </details>
 </template>

@@ -148,3 +148,77 @@ test("role limit blocks before avatar generation and reports quota instead of lo
   assert.match(r.error, /3 个角色的创建上限/);
   assert.ok(r.results.slice(1).every((step) => step.skipped));
 });
+
+import { edit, revision } from "../../src/browser/script-review.js";
+import { runStages } from "../../src/runner/script-review.js";
+test("scoped edit submits once, verifies the new revision, and cleans up after conflict or mismatched identity", async (t) => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  t.after(() => browser.close());
+  const web = await browser.newPage(),
+    admin = await browser.newPage();
+  web.setDefaultTimeout(2500);
+  admin.setDefaultTimeout(2500);
+  const urls = { web: "https://web.invalid/", admin: "https://admin.invalid/" };
+  const key = "CR-abcdef";
+  await web.route("**/*", (r) =>
+    r.fulfill({
+      contentType: "text/html; charset=utf-8",
+      body: editor(key, false),
+    }),
+  );
+  await web.goto(urls.web + "edit/new-id");
+  let mode, submitted;
+  await admin.exposeFunction("lookup", (id) =>
+    id === "new-id" ? key : "unknown",
+  );
+  await admin.exposeFunction("submitOnce", () => {
+    submitted++;
+    return mode;
+  });
+  await admin.route("**/*", (r) =>
+    r.fulfill({
+      contentType: "text/html; charset=utf-8",
+      body: submitted
+        ? list.replace(
+            /正在查看 v1.*check\./,
+            `正在查看 v2 待审核 v2 线上公开 v1 Temporary QA check. ${key} QA revision ${key}<button onclick="hist.showModal()">版本历史</button>`,
+          ) +
+          `<dialog aria-label="版本历史" id="hist"><ol><li><strong>v2</strong> 公开 待审核</li><li><strong>v1</strong> 公开 审核通过</li></ol></dialog>`
+        : `<dialog id="base" open><header><h2>${key}</h2>#new-id · 正在查看 v1</header>最新版本 v1 线上公开 v1 待审核 无 单人角色
+ <button onclick="editing.showModal()">编辑角色</button></dialog>
+ <dialog id="editing" aria-label="编辑角色 · v1"><input aria-label="名字" value="${mode === "wrong" ? "other" : key}"><textarea id="intro" aria-label="简介">Temporary QA check. ${key}</textarea>
+ <button onclick="editing.close();changed.innerText=intro.value;commit.showModal()">下一步</button></dialog>
+ <dialog id="commit" aria-label="确认改动"><p>简介</p><p>Temporary QA check. ${key}</p><p id="changed"></p><p>提交后自动翻译所有启用语言，并进入审核。</p>
+ <button onclick="submitOnce().then(m=>m==='conflict'?err.hidden=false:commit.close())">确认提交审核</button><span id="err" hidden>Conflict</span></dialog>`,
+    }),
+  );
+  for (mode of ["wrong", "conflict", "ok"]) {
+    submitted = 0;
+    await admin.goto(urls.admin);
+    const s = {
+      web,
+      admin,
+      urls,
+      submitted: true,
+      attempted: true,
+      key,
+      id: "new-id",
+      version: "v1",
+    };
+    const r = { plan: scriptPlan("description").slice(6), results: [] };
+    await runStages(r, s, () => {}, {
+      description: (s) => edit(s, "简介"),
+      revision,
+      clean: (s) => (s.private = true),
+      verify: (s) => (s.checked = true),
+    });
+    assert.equal(s.checked, true);
+    assert.equal(
+      r.status,
+      mode === "wrong" ? "blocked" : mode === "conflict" ? "failed" : "passed",
+      r.error,
+    );
+    if (mode === "conflict") assert.match(r.error, /Conflict/);
+    assert.equal(submitted, mode === "wrong" ? 0 : 1);
+  }
+});

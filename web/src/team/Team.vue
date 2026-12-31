@@ -655,6 +655,10 @@ async function resolvePending(action: string, index: number, note: string) {
   const t = await team<Task>(action, { id: current.value!.id, index, note });
   if (action === "supplement") {
     await wake();
+    if (t.parentId && t.dataPlan && current.value?.id === t.parentId) {
+      await show(t);
+      return;
+    }
     await refresh();
     return;
   }

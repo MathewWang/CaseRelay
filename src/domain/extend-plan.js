@@ -1,3 +1,5 @@
+import { scriptPlan } from "./script-plan.js";
+import { scriptRecipe, editField } from "./script-recipe.js";
 import { validateBlind } from "./blind.js";
 import { maxSteps } from "./plan.js";
 import { groupCases } from "./cases.js";
@@ -15,9 +17,19 @@ export async function extendPlan(base, task, plan) {
       " · " +
       scenario.title.slice(0, 65);
     try {
+      const field = editField(scenario);
+      if (
+        task.dataPlan === scriptRecipe &&
+        field &&
+        steps.length === scriptPlan().length &&
+        steps.every((s) => s.action === "stage")
+      ) {
+        steps.splice(0, steps.length, ...scriptPlan(field));
+        continue;
+      }
       protect(
         !base.steps.some((s) => s.action === "stage"),
-        "此场景超出固定剧本流程，需人工验证，未执行额外写入",
+        "固定剧本流程每次仅支持一项后台编辑提审（简介或开场白）。可单独补测支持的场景，其他场景请人工核验",
       );
       const extra = await plan(scenario);
       protect(

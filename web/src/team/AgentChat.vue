@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { Bot, X, Send, RefreshCw } from "lucide-vue-next";
 import { team, wake, type Task } from "./client";
+import { editScene, scriptRecipe } from "../../../src/domain/script-recipe.js";
 import { stamp } from "../workspace";
 type Message = {
   id: string;
@@ -29,7 +30,9 @@ const items = computed(() =>
     .map((i, n) => ({ ...i, n }))
     .filter(
       (i) =>
-        !i.active && !["skipped", "passed", "failed"].includes(i.result || ""),
+        (props.task.dataPlan !== scriptRecipe || editScene(props.task, i)) &&
+        !i.active &&
+        !["skipped", "passed", "failed"].includes(i.result || ""),
     ),
 );
 const actions = computed(() => {
@@ -40,13 +43,15 @@ const actions = computed(() => {
   if (
     items.value.length &&
     !t.parentId &&
-    !t.dataPlan &&
+    (!t.dataPlan || t.dataPlan === scriptRecipe) &&
     ["partial", "blocked", "failed", "completed"].includes(t.status)
   )
     a.push({
       id: "supplement",
       name: "补测",
-      hint: "只生成所选用例，仍需确认并手动开始。",
+      hint: t.dataPlan
+        ? "仅新建独立剧本，可指定修改简介或开场白。确认并手动开始后将生成一张头像并短暂公开。"
+        : "只生成所选用例，仍需确认并手动开始。",
     });
   if (
     ["queued", "planning", "review"].includes(t.status) &&

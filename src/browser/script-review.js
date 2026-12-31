@@ -360,3 +360,127 @@ export async function noHeat(s) {
   if (await box.isChecked()) await box.click();
   protect(!(await box.isChecked()), "必须关闭自动加热");
 }
+
+function verifyResult(ok, message) {
+  if (!ok) throw new Error(message, { cause: "verification" });
+}
+function editFailure(page) {
+  return page
+    .getByText(/^(Conflict|操作失败|提交失败|版本冲突|审核版本已更新)$/i)
+    .first();
+}
+async function checkEditBase(s) {
+  await checkOwner(s);
+  await s.web.relaySession?.check(s.web);
+  await s.admin.relaySession?.check(s.admin);
+  protect(
+    s.attempted &&
+      !s.editSent &&
+      new URL(s.admin.url()).origin === new URL(s.urls.admin).origin,
+    "无法核验本次编辑来源",
+  );
+  // The parent drawer stays mounted behind the modal, but is aria-hidden.
+  const parent = s.admin.getByRole("dialog", { includeHidden: true }).filter({
+    has: s.admin
+      .locator("header")
+      .filter({ hasText: new RegExp("#" + s.id + "\\s*·") })
+      .filter({
+        has: s.admin
+          .getByRole("heading", { includeHidden: true })
+          .filter({ hasText: new RegExp("^" + s.key + "$") }),
+      }),
+  });
+  const text = await parent.innerText();
+  protect(
+    text.match(/正在查看\s*(v\d+)\b/)?.[1] === s.version &&
+      text.match(/线上公开\s*(v\d+)\b/)?.[1] === s.version &&
+      text.match(/最新版本\s*(v\d+)\b/)?.[1] === s.version &&
+      /待审核\s*无/.test(text) &&
+      text.includes("单人角色"),
+    "所属剧本或版本已变化，停止编辑",
+  );
+}
+export async function edit(s, label) {
+  await checkEditBase(s);
+  const a = s.admin;
+  await button(scoped(s), "编辑角色").click();
+  const editor = role(a, "dialog", "编辑角色 · " + s.version);
+  const intro = editor.getByLabel("简介", { exact: true });
+  const field = editor.getByLabel(label, { exact: true });
+  const original = await field.inputValue();
+  protect(
+    (await editor.getByLabel("名字", { exact: true }).inputValue()) === s.key &&
+      (await intro.inputValue()).includes(s.key) &&
+      original.trim(),
+    "编辑表单与本次剧本不符",
+  );
+  s.change = original + " QA revision " + s.key;
+  await field.fill(s.change);
+  await button(editor, "下一步").click();
+  const confirm = role(a, "dialog", "确认改动");
+  await confirm.waitFor();
+  await checkEditBase(s);
+  const lines = (await confirm.locator("p").allInnerTexts()).map((v) =>
+    v.trim(),
+  );
+  protect(
+    lines.length === 4 &&
+      lines[0] === label &&
+      lines[1] === original &&
+      lines[2] === s.change &&
+      lines[3] === "提交后自动翻译所有启用语言，并进入审核。" &&
+      !(await confirm.locator("img,video").count()),
+    "确认改动包含额外字段、费用或其他版本",
+  );
+  const error = editFailure(a);
+  protect(!(await error.isVisible()), "提交前页面已有错误");
+  s.editSent = true;
+  await button(confirm, "确认提交审核").click();
+  await Promise.race([
+    error.waitFor({ timeout: 15000 }),
+    confirm.waitFor({ state: "hidden", timeout: 15000 }),
+  ]).catch(() => {});
+  await wait(350);
+  if (await error.isVisible()) {
+    const conflict = await a
+      .getByText(/Conflict/i)
+      .first()
+      .isVisible();
+    verifyResult(
+      false,
+      conflict
+        ? "确认提交审核后出现 Conflict，未重复提交"
+        : "确认提交审核后出现操作失败或版本冲突，未重复提交",
+    );
+  }
+  protect(!(await confirm.isVisible()), "提交结果不明确，未重复提交");
+}
+export async function revision(s) {
+  protect(s.editSent && s.change, "没有本次提交凭证");
+  await visit(s.admin, s.urls.admin);
+  await role(s.admin, "link", "剧本管理").click();
+  await locate(s);
+  const d = scoped(s);
+  const v = "v" + (Number(s.version.slice(1)) + 1);
+  const text = await d.innerText();
+  verifyResult(
+    text.match(/正在查看\s*(v\d+)\b/)?.[1] === v &&
+      text.match(/待审核\s*(v\d+)\b/)?.[1] === v &&
+      text.match(/线上公开\s*(v\d+)\b/)?.[1] === s.version &&
+      text.includes(s.change),
+    "未核实唯一新增的待审版本或修改内容",
+  );
+  await button(d, "版本历史").click();
+  const history = role(s.admin, "dialog", "版本历史");
+  const rows = history.getByRole("listitem");
+  await rows.first().waitFor();
+  const versions = await rows.allInnerTexts();
+  verifyResult(
+    (await rows.nth(0).locator("strong").innerText()) === v &&
+      versions.filter((x) => x.includes("待审核")).length === 1 &&
+      versions[0].includes("待审核") &&
+      versions.length >= 2 &&
+      (await rows.nth(1).locator("strong").innerText()) === s.version,
+    "版本历史未显示唯一新增的待审核记录",
+  );
+}

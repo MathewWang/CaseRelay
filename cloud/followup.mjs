@@ -1,3 +1,4 @@
+import { editScene } from "../src/domain/script-recipe.js";
 // Keep the original evidence and pending indices stable across follow-up attempts.
 export const finalItem = (item) =>
   ["passed", "failed", "skipped"].includes(item.result);
@@ -47,6 +48,12 @@ function hint(t) {
     return "Agent 执行异常";
   if (t.report?.pending?.some((i) => !finalItem(i) && i.original))
     return "待重测";
+  if (
+    t.report?.pending?.some(
+      (i) => !finalItem(i) && !i.active && editScene(t, i),
+    )
+  )
+    return "可自动补测";
   if (unresolved(t)) return "待补充测试条件";
 }
 export function present(task) {

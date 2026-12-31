@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+import { scriptRecipe } from "./domain/script-recipe.js";
 import { replyToTask } from "./agents/task-chat.js";
 import { extendPlan } from "./domain/extend-plan.js";
 import { validateSettings } from "./routes/projects.js";
@@ -468,6 +470,8 @@ export function attachWorker(
             prs: task.pr ? [task.pr] : [],
             caseLimit: task.batch || task.parentId ? 1 : 2,
             supplement: !!task.parentId,
+            scriptCheck: task.scriptCheck,
+            scriptNote: task.scriptNote,
             discovery: task.discovery,
             loadScope: task.loadScope,
             originalSha: task.originalSha,
@@ -540,6 +544,11 @@ export function attachWorker(
         }
         try {
           const proposal = JSON.parse(fs.readFileSync(planFile));
+          if (task.dataPlan === scriptRecipe && task.planInputs)
+            assert(
+              isDeepStrictEqual(proposal.steps, task.planInputs),
+              "本机剧本方案与已确认版本不一致，请重新生成",
+            );
           if (task.planInputs) proposal.steps = task.planInputs;
           proposal.title = task.title;
           proposal.dataPlan = task.dataPlan || "";

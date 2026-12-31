@@ -41,6 +41,7 @@ try {
     "package.json",
     "cloud/index.mjs",
     "cloud/followup.mjs",
+    "src/domain/script-recipe.js",
     "cloud/review.mjs",
     "cloud/conversation.mjs",
     ...["discovery", "test-data", "blind", "plan", "validation", "cases"].map(

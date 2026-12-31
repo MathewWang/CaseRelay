@@ -176,7 +176,7 @@ async function save() {
           }}<textarea rows="3" v-model="draft[k]" maxlength="300" required />
         </label>
         <small
-          >以上文字对团队可见。原用例保留，补充场景只自动验证可安全执行的只读步骤。分阶段剧本预设的额外场景列为待补充。确认后仍需手动开始。</small
+          >以上文字对团队可见。原用例保留，默认只读。分阶段剧本支持追加一项后台编辑提审，自动复用本次新建剧本，修改简介或开场白后核验并清理。确认后仍需手动开始。</small
         >
         <div class="row">
           <button type="button" @click="draft = undefined">返回</button

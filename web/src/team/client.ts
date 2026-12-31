@@ -131,6 +131,9 @@ export type Task = {
       caseIndex?: number;
       original?: string;
       limited?: boolean;
+      manual?: boolean;
+      verifiedAt?: number;
+      verifiedBy?: string;
       childId?: string;
       active?: boolean;
       note?: string;
