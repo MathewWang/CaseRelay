@@ -6,6 +6,8 @@ export function protect(condition, reason) {
 }
 export const searchField =
   /^(搜索|查找|筛选|关键词|关键字|Search|Filter|Find)/i;
+export const filterField =
+  /筛选|过滤|^(分类|排序|平台|日期范围|时间范围|filter|sort|category)$/i;
 export const titleField = /^(剧本标题|剧本名称|标题|名称|Title|Name)$/i;
 export const createEntry = /^(新建|创建|添加)剧本$|^(New|Create) script$/i;
 export const submitNew =
@@ -35,6 +37,20 @@ export function checkDataPlan(steps, instructions) {
         );
       if (s.action === "enter")
         protect(false, "不允许回车隐式提交，请使用明确的搜索按钮");
+      if (s.action === "clear" && !searchField.test(t)) {
+        protect(
+          stage === "new" && s.site === "web" && titleField.test(t),
+          "只允许清空搜索框或本次新建剧本的标题",
+        );
+      }
+      if (s.action === "select") {
+        protect(
+          filterField.test(t) &&
+            !dangerous.test(t) &&
+            !dangerous.test(s.value || ""),
+          "禁止在非只读控件「" + t + "」上执行选择",
+        );
+      }
       if (s.action === "fill" && !searchField.test(t)) {
         protect(
           stage === "new" &&

@@ -8,6 +8,18 @@ export async function executeCases(r, { prepare, closePages, step, save }) {
     status: "idle",
   }));
   for (const [index, g] of r.cases.entries()) {
+    if (r.abortRequested) {
+      g.status = "blocked";
+      g.reason = "发起人已中止任务";
+      for (const c of r.plan.slice(g.start, g.end))
+        r.results.push({
+          label: c.label,
+          ok: false,
+          skipped: true,
+          error: g.reason,
+        });
+      continue;
+    }
     r.liveCase = index + 1 + " · " + g.name;
     const skip = () => !r.dataPlan && r.skipCase === r.liveCase;
     const setup = setupFor(r, g);
@@ -19,6 +31,7 @@ export async function executeCases(r, { prepare, closePages, step, save }) {
       g.reason = "依赖的上一个用例未通过";
     } else
       for (let n = 1; n <= MAX_ATTEMPTS; n++) {
+        if (r.abortRequested) break;
         const phase = g.name + " · 第 " + n + "/" + MAX_ATTEMPTS + " 次";
         g.status = "running";
         const attempt = {
@@ -33,15 +46,15 @@ export async function executeCases(r, { prepare, closePages, step, save }) {
           await closePages(runtime);
           runtime = await prepare();
           for (const c of setup) {
-            if (skip()) break;
+            if (skip() || r.abortRequested) break;
             const out = await step(runtime, c, phase + " · 前置");
             attempt.setup.push(out);
             if (!out.ok) break;
           }
         }
-        if (attempt.setup.every((s) => s.ok)) {
+        if (!r.abortRequested && attempt.setup.every((s) => s.ok)) {
           for (const c of body) {
-            if (skip()) break;
+            if (skip() || r.abortRequested) break;
             const out = await step(runtime, c, phase);
             attempt.results.push(out);
             save();
@@ -55,6 +68,12 @@ export async function executeCases(r, { prepare, closePages, step, save }) {
           g.status = attempt.status = "blocked";
           g.reason = stopped.error;
           r.error = g.reason;
+          break;
+        }
+        if (r.abortRequested) {
+          g.status = attempt.status = "blocked";
+          g.reason = "发起人已中止任务";
+          r.error = r.error || g.reason;
           break;
         }
         if (skip() && attempt.results.length < body.length) {

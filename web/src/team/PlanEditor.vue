@@ -13,9 +13,13 @@ const actions: Record<string, string> = {
   reload: "刷新页面",
   see: "验证可见",
   click: "点击",
+  hover: "悬浮",
   fill: "填写",
+  select: "选择",
+  clear: "清空",
   enter: "回车",
   absent: "验证消失",
+  url: "验证地址",
   menu: "进入菜单",
 };
 const locked = computed(() => props.inputs.some((s) => s.action === "stage"));
@@ -72,6 +76,8 @@ const problem = computed(() => {
     const sites = new Set<string>();
     for (const s of g.steps) {
       if (s.action === "open") sites.add(s.site);
+      if (s.action === "select" && !s.value?.trim())
+        return name + " 需要填写选项文字";
       if (!sites.has(s.site)) return name + " 需要先打开对应站点";
       if (!["open", "reload", "enter"].includes(s.action) && !s.target.trim())
         return name + " 有未填写的步骤";
@@ -111,6 +117,7 @@ function add() {
 function describe(s: CaseStep) {
   if (s.action === "stage") return s.label;
   return (
+    (s.scope ? "在「" + s.scope + "」内" : "") +
     (actions[s.action] || s.label || s.action) +
     (s.target ? "「" + s.target + "」" : "") +
     (s.value ? " → " + s.value : "")
@@ -149,8 +156,8 @@ function describe(s: CaseStep) {
           :aria-expanded="g.open"
           @click="g.open = !g.open"
         >
-          <b>{{ g.name }}</b
-          ><small>{{ g.steps.length }} 步</small><ChevronRight :size="15" />
+          <b>{{ g.name }}</b><small>{{ g.steps.length }} 步</small
+          ><ChevronRight :size="15" />
         </button>
         <button
           v-if="!locked"
@@ -168,8 +175,9 @@ function describe(s: CaseStep) {
       <div v-if="g.open" class="inside">
         <ol v-if="!g.editing">
           <li v-for="(s, j) in g.steps" :key="j">
-            <span>{{ s.site === "web" ? "Web" : "运营后台" }}</span
-            >{{ describe(s) }}
+            <span>{{ s.site === "web" ? "Web" : "运营后台" }}</span>{{
+              describe(s)
+            }}
           </li>
         </ol>
         <template v-else>
@@ -187,6 +195,7 @@ function describe(s: CaseStep) {
               @change="
                 s.target = '';
                 s.value = '';
+                delete s.scope;
               "
             >
               <option
@@ -207,9 +216,15 @@ function describe(s: CaseStep) {
               maxlength="180"
             />
             <input
-              v-if="s.action === 'fill'"
+              v-if="s.action === 'click'"
+              v-model="s.scope"
+              placeholder="所在行或区域的文字（可选）"
+              maxlength="120"
+            />
+            <input
+              v-if="s.action === 'fill' || s.action === 'select'"
               v-model="s.value"
-              placeholder="填写内容"
+              :placeholder="s.action === 'select' ? '选项文字' : '填写内容'"
               maxlength="180"
             />
           </div>

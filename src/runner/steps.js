@@ -1,6 +1,49 @@
 import { dataContext } from "../browser/test-data.js";
 import { perform } from "../browser/actions.js";
 import { addresses } from "../domain/validation.js";
+
+function sanitizeDiagnostic(text) {
+  return String(text || "")
+    .split("\n")[0]
+    .replace(/https?:\/\/[^\s)]+/g, "[站点]")
+    .replace(
+      /(?:bearer\s+|(?:authorization|cookie|api[-_]?key|token|password|secret|密码|验证码)["']?\s*[:=：]\s*).+|[\w.+-]+@[\w.-]+|[\w-]{24,}/gi,
+      "[已脱敏]",
+    )
+    .trim()
+    .slice(0, 160);
+}
+
+export function attachDiagnostics(page) {
+  const state = { consoleErrors: [], networkErrors: [] };
+  if (!page?.on) return state;
+  page.on("console", (msg) => {
+    if (msg.type?.() !== "error") return;
+    const text = sanitizeDiagnostic(msg.text?.());
+    if (text && state.consoleErrors.length < 30) state.consoleErrors.push(text);
+  });
+  page.on("pageerror", (err) => {
+    const text = sanitizeDiagnostic(err?.message || err);
+    if (text && state.consoleErrors.length < 30)
+      state.consoleErrors.push("PageError: " + text);
+  });
+  page.on("response", (res) => {
+    const status = res.status?.();
+    if (!status || status < 400) return;
+    try {
+      const req = res.request?.();
+      const method =
+        typeof req?.method === "function" ? req.method() : req?.method || "GET";
+      const pathname = new URL(res.url()).pathname || "/";
+      const entry = `${method} ${sanitizeDiagnostic(pathname)
+        .replace(/\d{6,}/g, "[ID]")
+        .slice(0, 100)} → HTTP ${status}`;
+      if (state.networkErrors.length < 30) state.networkErrors.push(entry);
+    } catch {}
+  });
+  return state;
+}
+
 export function createSteps(r, { browser, sessions, base, dir, save }) {
   async function prepare() {
     const urls = addresses(r, base);
@@ -26,9 +69,12 @@ export function createSteps(r, { browser, sessions, base, dir, save }) {
       }
     }
 
+    const diagnostics = Object.fromEntries(
+      Object.entries(pages).map(([site, p]) => [site, attachDiagnostics(p)]),
+    );
     const name = "夏日活动 " + r.id;
 
-    return { urls, pages, name };
+    return { urls, pages, name, diagnostics };
   }
   async function closePages(runtime) {
     if (runtime)
@@ -39,9 +85,12 @@ export function createSteps(r, { browser, sessions, base, dir, save }) {
   }
   let serial = 0;
   async function step(runtime, c, phase) {
-    const { urls, pages, name } = runtime,
+    const { urls, pages, name, diagnostics } = runtime,
       { admin, web } = pages,
-      p = pages[c.site];
+      p = pages[c.site],
+      diag = diagnostics?.[c.site];
+    const consoleStart = diag?.consoleErrors.length || 0;
+    const networkStart = diag?.networkErrors.length || 0;
     r.step = phase + " · " + c.label;
     save();
     const res = { label: c.label, ok: true };
@@ -105,7 +154,7 @@ export function createSteps(r, { browser, sessions, base, dir, save }) {
       res.error =
         e.name === "TimeoutError" ? "等待目标或页面超时 · " + c.label : msg;
       res.category =
-        ["see", "absent", "open", "reload"].includes(c.action) &&
+        ["see", "absent", "open", "reload", "url"].includes(c.action) &&
         e.cause !== "data-policy"
           ? "页面验证未通过"
           : "浏览器操作失败";
@@ -114,6 +163,19 @@ export function createSteps(r, { browser, sessions, base, dir, save }) {
         res.category = "测试数据保护";
         if (runtime.data?.wrote)
           res.error += " · 请核对并清理 " + runtime.data.key + "，未自动重试";
+      }
+      if (diag) {
+        const consoleErrors = [
+          ...new Set(diag.consoleErrors.slice(consoleStart)),
+        ].slice(0, 5);
+        const networkErrors = [
+          ...new Set(diag.networkErrors.slice(networkStart)),
+        ].slice(0, 5);
+        if (consoleErrors.length || networkErrors.length)
+          res.diagnostics = {
+            ...(consoleErrors.length ? { consoleErrors } : {}),
+            ...(networkErrors.length ? { networkErrors } : {}),
+          };
       }
     }
     await p.waitForTimeout(250).catch(() => {});

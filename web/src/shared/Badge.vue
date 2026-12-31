@@ -4,6 +4,7 @@ import type { Run } from "../types";
 defineProps<{ run: Run }>();
 const names = {
   passed: "已通过",
+  completed: "已完成",
   running: "执行中",
   queued: "排队中",
   waiting: "待确认",

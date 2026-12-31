@@ -35,7 +35,7 @@ export function setupFor(run, group) {
     );
     for (let i = start; i < group.start; i++) {
       const s = prefix[i];
-      if (s.site !== site || ["see", "absent"].includes(s.action)) continue;
+      if (s.site !== site || ["see", "absent", "url"].includes(s.action)) continue;
       if (i >= boundary || ["open", "menu"].includes(s.action)) needed.add(i);
     }
   }

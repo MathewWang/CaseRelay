@@ -84,6 +84,7 @@ export function createApp({ port, dir, provider = codex, origin, consent }) {
         view,
         allRuns,
         base,
+        dir,
         port,
         agent: planner(state.agent.kind),
         provider: resolve(state.agent.kind),

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { api } from "../api";
 import {
   detail,
@@ -21,6 +21,36 @@ const props = defineProps<{ run: Run }>();
 const busy = ref(false),
   missing = ref<Site>(),
   start = ref<number>();
+const baseline = computed(() => {
+  if (!props.run.end) return undefined;
+  if (props.run.parentId)
+    return state.value.runs.find((x) => x.id === props.run.parentId && x.end);
+  const key = props.run.scope || props.run.title;
+  return state.value.runs.find(
+    (x) =>
+      x.id < props.run.id &&
+      x.end &&
+      (x.scope || x.title) === key &&
+      x.cases.length > 0,
+  );
+});
+const diff = computed(() => {
+  const prev = baseline.value;
+  if (!prev) return null;
+  const prevMap = new Map(prev.cases.map((c) => [c.name, c.status]));
+  const regressed: string[] = [];
+  const fixed: string[] = [];
+  let matched = 0;
+  for (const c of props.run.cases) {
+    const before = prevMap.get(c.name);
+    if (!before) continue;
+    matched++;
+    if (before === "passed" && c.status !== "passed") regressed.push(c.name);
+    else if (before !== "passed" && c.status === "passed") fixed.push(c.name);
+  }
+  if (!matched) return null;
+  return { prev, matched, regressed, fixed };
+});
 async function retry(caseStart?: number, capture = false) {
   busy.value = true;
   try {
@@ -35,11 +65,24 @@ async function login() {
   await api("login", { site: missing.value });
   note("登录后回到这里点击「使用会话并继续」");
 }
-async function action(route: "approve" | "start" | "cancel") {
+async function action(
+  route: "approve" | "start" | "cancel" | "abort" | "delete-run",
+) {
+  if (
+    route === "delete-run" &&
+    !confirm("删除此任务记录及关联截图？此操作不可撤销。")
+  )
+    return;
   busy.value = true;
   try {
     update(await api(route, { id: props.run.id }));
-    if (route === "cancel") close();
+    if (
+      route === "cancel" ||
+      route === "delete-run" ||
+      (route === "abort" && props.run.status === "queued")
+    )
+      close();
+    else if (route === "abort") note("已请求中止任务");
   } finally {
     busy.value = false;
   }
@@ -119,6 +162,26 @@ function count(status: string) {
       管理登录会话
     </button>
     <p v-if="run.error" class="hint err">{{ run.error }}</p>
+    <div v-if="diff" class="hint">
+      <div class="row between">
+        <b>对比上次执行（#{{ diff.prev.id }} · {{ stamp(diff.prev.id) }}）</b>
+        <button class="ghost" @click="detail(diff.prev.id)">查看基线</button>
+      </div>
+      <small>
+        匹配 {{ diff.matched }} 条用例 ·
+        <span v-if="diff.regressed.length" style="color: #bf3652">
+          新增异常 {{ diff.regressed.length }} 条（{{
+            diff.regressed.join("、")
+          }}）
+        </span>
+        <span v-if="diff.fixed.length" style="color: #09805a">
+          恢复通过 {{ diff.fixed.length }} 条（{{ diff.fixed.join("、") }}）
+        </span>
+        <span v-if="!diff.regressed.length && !diff.fixed.length">
+          结果无变化
+        </span>
+      </small>
+    </div>
     <h3>用例与执行证据</h3>
     <small v-if="run.status === 'waiting'"
       >每个用例最多执行 3 次，成功即停止。请确认测试数据允许重复操作。</small
@@ -142,7 +205,12 @@ function count(status: string) {
         ><button class="primary" @click="action('start')">
           开始测试
         </button></template
+      ><template v-else-if="run.status === 'queued' || run.status === 'running'"
+        ><button @click="action('abort')">
+          {{ run.status === "queued" ? "取消排队" : "中止任务" }}
+        </button></template
       ><template v-else-if="run.end"
+        ><button @click="action('delete-run')">删除记录</button
         ><button @click="copyReport(run)">复制飞书摘要</button
         ><button class="primary" @click="retry()">重新测试</button></template
       ></template

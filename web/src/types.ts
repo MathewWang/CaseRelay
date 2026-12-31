@@ -15,9 +15,21 @@ export interface Step {
   site: Site;
   caseName: string;
   action:
-    "open" | "menu" | "click" | "fill" | "enter" | "reload" | "see" | "absent";
+    | "open"
+    | "menu"
+    | "click"
+    | "hover"
+    | "fill"
+    | "select"
+    | "clear"
+    | "enter"
+    | "reload"
+    | "see"
+    | "absent"
+    | "url";
   target: string;
   value: string;
+  scope?: string;
   label: string;
 }
 export interface Evidence {
@@ -27,12 +39,16 @@ export interface Evidence {
   shot?: string;
   category?: string;
   label: string;
+  diagnostics?: {
+    consoleErrors?: string[];
+    networkErrors?: string[];
+  };
 }
 export interface Group {
   name: string;
   start: number;
   end: number;
-  status: "passed" | "failed" | "idle" | "running" | "blocked";
+  status: "passed" | "failed" | "idle" | "running" | "blocked" | "skipped";
   reason?: string;
   attempts?: {
     number: number;
@@ -84,7 +100,8 @@ export interface Run extends Notes {
     | "running"
     | "waiting"
     | "confirmed"
-    | "partial";
+    | "partial"
+    | "completed";
   approval?: string;
 
   error?: string;

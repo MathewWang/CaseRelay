@@ -11,13 +11,19 @@ export async function copyReport(r: Run) {
       r.analysis || "",
       ...(r.pending || []).map((c) => "未执行 · " + c.name + " / " + c.needs),
       ...(r.cases || []).map((g) => g.name + " · " + caseStatus(g)),
-      ...r.results.map(
-        (c) =>
+      ...r.results.map((c) => {
+        const diag = [
+          ...(c.diagnostics?.networkErrors || []).slice(0, 2),
+          ...(c.diagnostics?.consoleErrors || []).slice(0, 1),
+        ];
+        return (
           (c.skipped ? "跳过 " : c.ok ? "✓ " : "✗ ") +
           c.label +
           " " +
-          (c.error || ""),
-      ),
+          (c.error || "") +
+          (diag.length ? " [" + diag.join("; ") + "]" : "")
+        );
+      }),
     ].join("\n"),
   );
   note("已复制，可粘贴到飞书");
@@ -29,6 +35,7 @@ export function caseStatus(g: Group) {
     failed: n ? "失败 · " + n + "/3" : "失败 · 历史记录",
     blocked: "阻塞",
     running: "执行中 · " + n + "/3",
+    skipped: "已跳过",
     idle: "未执行",
   }[g.status];
 }

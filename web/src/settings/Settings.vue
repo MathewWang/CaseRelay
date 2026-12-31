@@ -61,6 +61,22 @@ async function save() {
   close();
   note("已保存在本机");
 }
+async function cleanupShots() {
+  if (!confirm("清理 14 天前或超出最近 30 条的历史任务截图？任务文字记录会保留。"))
+    return;
+  busy.value = true;
+  try {
+    const res = await api("cleanup", { keepRuns: 30, maxAgeDays: 14 });
+    update(res.project);
+    note(
+      res.removedShots
+        ? `已清理 ${res.removedShots} 张历史截图`
+        : "没有需要清理的历史截图",
+    );
+  } finally {
+    busy.value = false;
+  }
+}
 async function logout() {
   if (confirm("清空此项目所有站点保存的登录会话？")) {
     await api("logout");
@@ -255,6 +271,13 @@ onMounted(async () => {
       /><button @click="logout">清空会话</button></template
     >
     <p v-else class="hint">保存网址后，重新打开项目设置可添加测试账号。</p>
+    <template v-if="!setupDevice">
+      <h3>本机存储维护</h3>
+      <small>保留最近 30 条且 14 天内的任务截图，清理更早的历史截图以释放磁盘空间。</small>
+      <div>
+        <button @click="cleanupShots">清理历史截图</button>
+      </div>
+    </template>
     <template #footer
       ><button class="primary" @click="save">
         {{ setupDevice ? "保存并继续" : "保存配置" }}

@@ -38,28 +38,59 @@ export function openStore(dir) {
   const records = db.prepare(
     "SELECT record FROM runs WHERE project=? ORDER BY id DESC",
   );
-  const ids = db.prepare("SELECT id FROM runs WHERE project=?");
+  const synced = new WeakSet();
+  const savedProjects = new Map();
+  const savedRuns = new Map();
   const projects = db
     .prepare("SELECT id,config FROM projects ORDER BY rowid")
     .all()
-    .map(({ id, config }) => ({
-      ...JSON.parse(config),
-      id,
-      runs: records.all(id).map((row) => JSON.parse(row.record)),
-    }));
+    .map(({ id, config }) => {
+      savedProjects.set(id, config);
+      const runMap = new Map();
+      const runs = records.all(id).map((row) => {
+        const parsed = JSON.parse(row.record);
+        if (parsed.teamId && parsed.cloudSyncedAt) synced.add(parsed);
+        runMap.set(parsed.id, row.record);
+        return parsed;
+      });
+      savedRuns.set(id, runMap);
+      return { ...JSON.parse(config), id, runs };
+    });
   const store = { projects: projects.length ? projects : legacy(dir) };
   function save() {
+    const projectWrites = [];
+    const runDeletes = [];
+    const runWrites = [];
+    for (const { id, runs, ...config } of store.projects) {
+      const cfg = JSON.stringify(config);
+      if (savedProjects.get(id) !== cfg) projectWrites.push([id, cfg]);
+      const prevRuns = savedRuns.get(id) || new Map();
+      const current = new Set(runs.map((r) => r.id));
+      for (const prevId of prevRuns.keys())
+        if (!current.has(prevId)) runDeletes.push([id, prevId]);
+      for (const run of runs) {
+        if (synced.has(run) && prevRuns.has(run.id)) continue;
+        const rec = JSON.stringify(run);
+        if (prevRuns.get(run.id) !== rec)
+          runWrites.push([id, run.id, run.status, rec, run]);
+      }
+    }
+    if (!projectWrites.length && !runDeletes.length && !runWrites.length)
+      return;
     db.exec("BEGIN IMMEDIATE");
     try {
-      for (const { id, runs, ...config } of store.projects) {
-        upsertProject.run(id, JSON.stringify(config));
-        const current = new Set(runs.map((r) => r.id));
-        for (const row of ids.all(id))
-          if (!current.has(row.id)) remove.run(id, row.id);
-        for (const run of runs)
-          upsertRun.run(id, run.id, run.status, JSON.stringify(run));
-      }
+      for (const [id, cfg] of projectWrites) upsertProject.run(id, cfg);
+      for (const [id, runId] of runDeletes) remove.run(id, runId);
+      for (const [id, runId, status, rec] of runWrites)
+        upsertRun.run(id, runId, status, rec);
       db.exec("COMMIT");
+      for (const [id, cfg] of projectWrites) savedProjects.set(id, cfg);
+      for (const [id, runId] of runDeletes) savedRuns.get(id)?.delete(runId);
+      for (const [id, runId, , rec, run] of runWrites) {
+        if (run.teamId && run.cloudSyncedAt) synced.add(run);
+        if (!savedRuns.has(id)) savedRuns.set(id, new Map());
+        savedRuns.get(id).set(runId, rec);
+      }
     } catch (error) {
       db.exec("ROLLBACK");
       throw error;

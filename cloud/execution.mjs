@@ -92,7 +92,9 @@ async function confirm(user, name, b) {
         JSON.stringify(task.scenarios || []) ===
           JSON.stringify(r.scenarios || []) &&
         (!r.draftId || r.draftId === task.id) &&
-        (!r.confirmedId || r.confirmedId < task.id),
+        (!r.confirmedId ||
+          r.confirmedId < task.id ||
+          (task.reconfirm && r.confirmedId === task.id)),
       "方案已更新，请打开固定任务的最新用例",
     );
     change = {
@@ -172,7 +174,9 @@ async function start(user, name, b) {
           sourceId: task.id,
           confirmedAt: task.confirmedAt,
         }),
+    reconfirm: undefined,
     planRef: task.id,
+    planContext: task.planContext,
     planInputs: task.planInputs || task.report?.inputs,
     legacySteps:
       task.legacySteps ||

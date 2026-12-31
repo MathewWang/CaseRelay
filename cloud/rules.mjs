@@ -10,6 +10,6 @@ export const short = (s) =>
 export const statuses = {
   queued: ["planning", "blocked"],
   planning: ["review", "blocked"],
-  approved: ["running", "blocked"],
+  approved: ["running", "blocked", "review"],
   running: ["running", "passed", "failed", "blocked", "partial", "completed"],
 };

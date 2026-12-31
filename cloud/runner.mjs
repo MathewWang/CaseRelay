@@ -1,3 +1,4 @@
+import { recoveryWork } from "./recovery.mjs";
 import { publicDevice } from "./devices.mjs";
 import { clean, brief } from "./conversation.mjs";
 import { runnerWork } from "./review.mjs";
@@ -36,6 +37,9 @@ export async function runner(token, b) {
       ...d,
       ...projects[0],
       projects,
+      ...(JSON.stringify(projects) !== JSON.stringify(d.projects)
+        ? { backup: undefined, backupAt: undefined }
+        : {}),
       limit: b.limit,
       seen: Date.now(),
     };
@@ -72,12 +76,16 @@ export async function runner(token, b) {
           const task = await get("tasks", t.id);
           if (
             !task ||
+            task.owner !== d.owner ||
+            task.device !== d.id ||
             !statuses[task.status] ||
             (task.scenarios?.length && !b.scenarios) ||
             (task.planRef && !b.separateStart)
           )
             return null;
-          return runnerWork(task);
+          return b.cloudPlans
+            ? recoveryWork(task, (id) => get("tasks", id))
+            : runnerWork(task);
         }),
       );
       let question;
@@ -106,7 +114,7 @@ export async function runner(token, b) {
     return { task: runnerWork(saved) };
   }
   const task = await get("tasks", b.id);
-  check(task && task.device === d.id);
+  check(task && task.device === d.id && task.owner === d.owner);
   if (b.action === "answer") {
     const inbox = "questions/" + d.id,
       q = await get(inbox, b.questionId);
@@ -175,8 +183,40 @@ export async function runner(token, b) {
       ),
       "请先更新本机 Runner",
     );
+  const ctx = b.report?.context;
+  if (b.status === "review" && ctx)
+    check(
+      [ctx.sites, ctx.session].every(
+        (v) => typeof v === "string" && /^[a-f0-9]{64}$/.test(v),
+      ),
+    );
+  const reconfirm = task.status === "approved" && b.status === "review";
+  if (reconfirm)
+    check(
+      ctx && task.planInputs?.length && b.report?.inputs?.length,
+      "缺少可确认方案",
+    );
   const updated = {
     ...task,
+    ...(reconfirm
+      ? {
+          reconfirm: true,
+          confirmedAt: undefined,
+          planInputs: undefined,
+          planRef: undefined,
+        }
+      : {}),
+    ...(b.status === "review"
+      ? {
+          planContext: ctx
+            ? {
+                sites: ctx.sites,
+                session: ctx.session,
+                blind: !!b.report.blind,
+              }
+            : undefined,
+        }
+      : {}),
     liveCase: b.status === "running" ? short(b.liveCase) : undefined,
     skipCase:
       b.liveCase && task.skipCase === b.liveCase ? task.skipCase : undefined,
@@ -186,5 +226,17 @@ export async function runner(token, b) {
     report: b.report || task.report || {},
   };
   await put("tasks", task.id, updated, task);
-  return {};
+  return {
+    storedResult: !!(
+      task.status === "running" &&
+      b.status !== "running" &&
+      task.planInputs?.length &&
+      b.report?.cases?.length
+    ),
+    storedPlan: !!(
+      b.status === "review" &&
+      updated.planContext &&
+      updated.report?.inputs?.length
+    ),
+  };
 }

@@ -38,6 +38,7 @@ import FollowUp from "./FollowUp.vue";
 import RoutineManager from "./RoutineManager.vue";
 import PlanEditor from "./PlanEditor.vue";
 import BatchReview from "./BatchReview.vue";
+import DeviceRecovery from "./DeviceRecovery.vue";
 import ProjectSetup from "./ProjectSetup.vue";
 import { runner, redeem } from "../connection";
 import type { Project } from "./client";
@@ -405,6 +406,13 @@ async function signin() {
 async function changeProject(id: string) {
   local.value = await localCall<Project>("team/project", { projectId: id });
   localStorage.setItem("relayProject", local.value.id);
+}
+async function restored(d: Device, id?: string) {
+  if (!id) return refresh();
+  attached.value = d.id;
+  await changeProject(id);
+  await switchProject(projectKey(d.id, id));
+  await openSettings();
 }
 async function bind() {
   const p = local.value!;
@@ -936,6 +944,13 @@ async function readPR() {
                           projectStatus(d, t.projectId)
                         }}</small>
                       </p>
+                      <DeviceRecovery
+                        v-if="local"
+                        :key="d.id + attached"
+                        :device="d"
+                        :attached="attached"
+                        @done="(id) => run(() => restored(d, id))"
+                      />
                     </div>
                     <button @click="run(() => revoke(d.id))">解除设备</button>
                   </div>

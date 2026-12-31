@@ -61,12 +61,30 @@ watch(
 const cards = ["全部任务", "执行中", "待确认", "异常任务"];
 const icons = [Layers, CirclePlay, Clock3, Bug];
 const shades = ["#7357ed", "#3884ee", "#e89a29", "#ed6070"];
-const paths = [
-  "M0 35L12 30 22 32 36 18 47 24 59 16 71 20 85 7 98 11 110 3",
-  "M0 35L13 34 26 22 38 28 48 25 60 8 74 21 85 14 96 19 110 6",
-  "M0 32L13 32 25 17 35 24 47 18 58 28 69 26 81 10 94 18 110 13",
-  "M0 22L12 25 24 10 36 17 48 15 60 28 71 22 84 32 96 24 110 26",
-];
+const paths = computed(() => {
+  const days = 7;
+  const dayMs = 86400000;
+  const end = new Date();
+  end.setHours(23, 59, 59, 999);
+  const start = end.getTime() - days * dayMs + 1;
+  return cards.map((_, n) => {
+    const counts = Array(days).fill(0);
+    for (const { r } of rows.value) {
+      if (n && codes[r.status] !== n) continue;
+      const idx = Math.floor((r.id - start) / dayMs);
+      if (idx >= 0 && idx < days) counts[idx]++;
+    }
+    const max = Math.max(...counts, 1);
+    const hasData = counts.some((c) => c > 0);
+    return counts
+      .map((c, i) => {
+        const x = Math.round((i * 110) / (days - 1));
+        const y = hasData ? Math.round(40 - (c / max) * 32) : 40;
+        return (i === 0 ? "M" : "L") + x + " " + y;
+      })
+      .join(" ");
+  });
+});
 </script>
 <template>
   <div class="row between">

@@ -53,7 +53,7 @@ export async function guardedFill(page, c, state, el) {
       state.opened &&
       c.site === "web" &&
       titleField.test(c.target) &&
-      c.value === state.key &&
+      (c.value === state.key || c.action === "clear") &&
       !state.named,
     "仅允许新建表单中的空白标题",
   );
@@ -77,6 +77,7 @@ export async function guardedFill(page, c, state, el) {
     ),
     "不能填写原有表单",
   );
+  if (c.action === "clear") return; // The verified new title is already empty.
   await el.fill(state.key);
   state.title = await el.elementHandle();
   state.named = true;

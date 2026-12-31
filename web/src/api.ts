@@ -16,6 +16,9 @@ type Responses = {
   approve: Project;
   start: Project;
   cancel: Project;
+  abort: Project;
+  "delete-run": Project;
+  cleanup: { removedShots: number; project: Project };
 };
 const projectId =
   new URLSearchParams(location.search).get("project") ||

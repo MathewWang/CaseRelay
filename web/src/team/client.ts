@@ -19,6 +19,7 @@ export type Link = {
   sites: string[];
 };
 export type Device = Link & {
+  backupAt?: number;
   upgradeRequired?: boolean;
   projects?: Link[];
   limit?: number;
@@ -32,6 +33,7 @@ export type Device = Link & {
   seen: number;
 };
 export type CaseStep = {
+  scope?: string;
   site: string;
   caseName: string;
   action: string;

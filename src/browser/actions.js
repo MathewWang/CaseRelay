@@ -7,13 +7,19 @@ import {
   verifyRecord,
   readClick,
 } from "./test-data.js";
-import { marker, protect } from "../domain/test-data.js";
+import {
+  marker,
+  protect,
+  filterField,
+  dangerous,
+} from "../domain/test-data.js";
 import { assert as ensure } from "../domain/validation.js";
 import { visitMenu } from "../browser/navigation.js";
 export async function perform(page, c, url, state = dataContext()) {
   if (state)
     c = {
       ...c,
+      scope: c.scope?.replaceAll(marker, state.key),
       value: c.value?.replaceAll(marker, state.key),
       target: c.target?.replaceAll(marker, state.key),
     };
@@ -46,18 +52,44 @@ export async function perform(page, c, url, state = dataContext()) {
   if (action === "click") {
     if (state && (await guardedClick(page, c, state))) return;
     const opts = { name: target, exact: true };
-    const tab = page.getByRole("tab", opts).filter({ visible: true });
+    let root = page;
+    if (c.scope) {
+      const container = page
+        .locator(
+          "tr,li,article,[role=row],[role=listitem],[role=dialog],section,div",
+        )
+        .filter({ hasText: c.scope })
+        .filter({
+          has: page
+            .getByRole("button", opts)
+            .or(page.getByRole("link", opts))
+            .or(page.getByRole("tab", opts))
+            .or(page.getByText(target, { exact: true })),
+        })
+        .filter({ visible: true });
+      await container.last().waitFor();
+      const inner = await container.evaluateAll((nodes) =>
+        nodes.flatMap((node, i) =>
+          nodes.some((other) => other !== node && node.contains(other))
+            ? []
+            : [i],
+        ),
+      );
+      ensure(inner.length === 1, "所在行或区域不唯一");
+      root = container.nth(inner[0]);
+    }
+    const tab = root.getByRole("tab", opts).filter({ visible: true });
     if ((await tab.count()) === 1) {
       if ((await tab.getAttribute("aria-selected")) === "true") return;
       if (state) await readClick(tab, target);
       return tab.click();
     }
-    const interactive = page
+    const interactive = root
       .getByRole("button", opts)
-      .or(page.getByRole("link", opts))
-      .or(page.getByRole("tab", opts))
+      .or(root.getByRole("link", opts))
+      .or(root.getByRole("tab", opts))
       .filter({ visible: true });
-    const text = page
+    const text = root
       .getByText(target, { exact: true })
       .filter({ visible: true });
     await interactive.or(text).first().waitFor();
@@ -69,6 +101,75 @@ export async function perform(page, c, url, state = dataContext()) {
       );
     if (state) await readClick(locator, target);
     await locator.click();
+  } else if (action === "hover") {
+    const opts = { name: target, exact: true };
+    const interactive = page
+      .getByRole("button", opts)
+      .or(page.getByRole("link", opts))
+      .or(page.getByRole("tab", opts))
+      .filter({ visible: true });
+    const text = page
+      .getByText(target, { exact: true })
+      .filter({ visible: true });
+    await interactive.or(text).first().waitFor();
+    const locator = (await interactive.count()) ? interactive : text;
+    await locator.first().hover();
+  } else if (action === "select") {
+    const opts = { exact: true };
+    const native = page
+      .getByLabel(target, opts)
+      .or(page.getByRole("combobox", { name: target, exact: true }))
+      .filter({ visible: true });
+    await native.waitFor();
+    if (state)
+      protect(
+        filterField.test(target) &&
+          !dangerous.test(target) &&
+          !dangerous.test(value) &&
+          (await native.evaluate(
+            (el) =>
+              el.matches("select,[role=combobox]") &&
+              !el.closest(
+                "tr,[role=row],article,form:not([role=search]),[contenteditable=true],a,[type=submit]",
+              ) &&
+              !el.form?.matches("form:not([role=search])"),
+          )),
+        "仅允许独立的只读筛选控件",
+      );
+    const tag = await native.evaluate((el) => el.tagName).catch(() => "");
+    if (tag === "SELECT") {
+      await native.selectOption({ label: value });
+    } else {
+      await native.click();
+      const option = page
+        .getByRole("option", { name: value, exact: true })
+        .filter({ visible: true });
+      await option.waitFor();
+      if (state) await readClick(option, value);
+      await option.click();
+    }
+  } else if (action === "clear") {
+    const opts = { exact: true };
+    const el = page
+      .getByPlaceholder(target, opts)
+      .or(page.getByLabel(target, opts))
+      .or(page.getByRole("textbox", { name: target, exact: true }))
+      .filter({ visible: true });
+    await el.waitFor();
+    ensure((await el.getAttribute("type")) !== "password", "密码需手动输入");
+    if (state) return guardedFill(page, { ...c, value: "" }, state, el);
+    await el.clear();
+  } else if (action === "url") {
+    const deadline = Date.now() + 7000;
+    let current = "";
+    while (Date.now() < deadline) {
+      const u = new URL(page.url());
+      current = u.pathname + u.search + u.hash;
+      ensure(u.origin === new URL(url).origin, "页面已离开测试站点");
+      if (current.includes(target)) return;
+      await page.waitForTimeout(200);
+    }
+    throw Error("页面地址未包含预期路径");
   } else if (action === "fill") {
     const opts = { exact: true };
     const el = page

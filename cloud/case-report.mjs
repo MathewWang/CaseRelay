@@ -19,6 +19,10 @@ const actions = {
   open: "打开站点",
   menu: "进入菜单",
   click: "点击",
+  hover: "悬浮",
+  select: "选择",
+  clear: "清空",
+  url: "验证地址",
   fill: "填写",
   reload: "刷新",
   see: "应显示",
@@ -91,10 +95,10 @@ function evidence(task, index) {
     guarded && v ? "含输入操作，错误原文仅团队可见" : safe(v);
   const problem = failed >= 0 || ["blocked", "failed"].includes(c.status);
   const expectation =
-    step && ["see", "absent", "stage"].includes(step.action)
+    step && ["see", "absent", "url", "stage"].includes(step.action)
       ? describe(step)
       : planned
-          .filter((s) => ["see", "absent"].includes(s.action))
+          .filter((s) => ["see", "absent", "url"].includes(s.action))
           .map(describe)
           .join("，");
   const observed =
@@ -190,7 +194,8 @@ export async function reportFor(raw, ref, getTask) {
   const hidden = new Set();
   function collectInputs(t) {
     for (const step of t.planInputs || [])
-      if (step.action === "fill" && step.value) hidden.add(String(step.value));
+      if (["fill", "select"].includes(step.action) && step.value)
+        hidden.add(String(step.value));
   }
   collectInputs(task);
   const lines = [

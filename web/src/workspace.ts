@@ -86,6 +86,7 @@ export const stamp = (id: number) =>
   });
 export const codes = {
   passed: 0,
+  completed: 0,
   running: 1,
   queued: 1,
   waiting: 2,

@@ -1,3 +1,6 @@
+import { teamCache } from "./storage/team-cache.js";
+import { prepareProjects } from "./domain/restore-projects.js";
+import { planContext, restorePlan } from "./domain/cloud-plan.js";
 import { isDeepStrictEqual } from "node:util";
 import { scriptRecipe } from "./domain/script-recipe.js";
 import { replyToTask } from "./agents/task-chat.js";
@@ -5,7 +8,7 @@ import { extendPlan } from "./domain/extend-plan.js";
 import { validateSettings } from "./routes/projects.js";
 import { replayPlan } from "./domain/replay.js";
 import fs from "node:fs";
-import { assert } from "./domain/validation.js";
+import { assert, selectedEnv } from "./domain/validation.js";
 import { caseRetry } from "./domain/replay.js";
 import { caseReport } from "./domain/cases.js";
 
@@ -222,6 +225,65 @@ export function attachWorker(
     });
     return metadata(project);
   });
+  app.post("/team/cache", async (req) => {
+    assert(
+      req.headers.origin === origin &&
+        binding &&
+        binding.device === req.body.device,
+    );
+    return teamCache(
+      store.projects,
+      binding.device,
+      dir,
+      save,
+      req.body.commit === true,
+    );
+  });
+  app.post("/team/export", async (req) => {
+    assert(
+      req.headers.origin === origin &&
+        binding &&
+        binding.device === req.body.device,
+    );
+    return {
+      projects: binding.projects.map((linked) => {
+        const p = store.projects.find((p) => p.id === linked.projectId);
+        assert(p && config(p) === linked.config, "请先更新设备项目配置");
+        const { web, admin, repo } = p.env;
+        return {
+          id: p.id,
+          name: p.name,
+          kind: p.agent.kind || "codex",
+          web,
+          admin,
+          repo,
+        };
+      }),
+    };
+  });
+  app.post("/team/restore", async (req) => {
+    assert(
+      req.headers.origin === origin && !binding && !configuring,
+      "请连接全新且尚未关联的 Runner",
+    );
+    const { projects, device, token, limit } = req.body;
+    assert(/^[a-f0-9-]{36}$/.test(device));
+    const restored = prepareProjects(store, projects, new URL(base).port);
+    assert(
+      restored.every((p) => !fs.existsSync(dir + "/sessions/" + p.id + ".bin")),
+      "已存在登录会话，请使用新的数据目录",
+    );
+    if (!token) return { ready: true };
+    assert(/^[a-f0-9]{64}$/.test(token));
+    await configure(
+      { device, token, api },
+      restored.map((p) => link(p, false)),
+      limit ?? 2,
+    );
+    store.projects.splice(0, 1, ...restored);
+    save();
+    return { projectId: restored[0].id };
+  });
   app.post("/team/connect", async (req) => {
     assert(req.headers.origin === origin);
     const { projectId, device, token, images } = req.body;
@@ -327,6 +389,7 @@ export function attachWorker(
         chat: !chatting,
         action: "poll",
         multi: true,
+        cloudPlans: true,
         dataPolicy: 1,
         separateStart: true,
         scenarios: true,
@@ -399,6 +462,12 @@ export function attachWorker(
       await update("blocked", "站点或 Agent 已变更，请重新关联");
       return;
     }
+    if (task.recoveryError) {
+      await update("blocked", task.recoveryError);
+      return;
+    }
+    const restore = (blind) =>
+      restorePlan(task, state.env, forProject(state), b.token, blind);
     run = state.runs.find((r) => r.teamId === id);
     if (task.status === "queued" || task.status === "planning") {
       if (task.status === "queued")
@@ -431,7 +500,8 @@ export function attachWorker(
               : "自建数据回归");
       let proposal;
       try {
-        if (
+        if (task.cloudPlan) proposal = restore(blind);
+        else if (
           task.parentId &&
           Number.isInteger(task.retryIndex) &&
           !task.instruction &&
@@ -497,7 +567,13 @@ export function attachWorker(
         pending,
         changes,
         inputs: steps,
-        blind,
+        blind: proposal.blind ?? blind,
+        context: planContext(
+          proposal.env,
+          proposal.versions,
+          proposal.blind ?? blind,
+          b.token,
+        ),
         steps: steps.map((s) => s.site + " · " + s.caseName + " · " + s.label),
       };
       if (!steps.length) {
@@ -524,13 +600,14 @@ export function attachWorker(
         }),
         { mode: 0o600 },
       );
-      await update(
+      const ack = await update(
         "review",
         pending.length
           ? `可审阅 ${steps.length} 步，另有 ${pending.length} 项待补充，不影响本次执行`
           : "等待发起人确认",
         report,
       );
+      if (ack.storedPlan) fs.rmSync(file, { force: true });
       return;
     }
     if (task.status === "approved") {
@@ -538,12 +615,56 @@ export function attachWorker(
         const planId = task.planRef || id;
         assert(/^\d+-[a-f0-9-]{36}$/.test(planId));
         const planFile = dir + "/" + planId + ".proposal";
-        if (!fs.existsSync(planFile)) {
-          await update("blocked", "设备方案已失效，请重新创建");
+        if (!task.cloudPlan && !fs.existsSync(planFile)) {
+          await update(
+            "blocked",
+            "旧方案缺少环境校验记录，请重跑原用例并重新确认",
+          );
           return;
         }
         try {
-          const proposal = JSON.parse(fs.readFileSync(planFile));
+          if (task.cloudPlan) {
+            const session = forProject(state);
+            const { context, blind, summary, pending, changes } =
+              task.cloudPlan;
+            const current = planContext(
+              selectedEnv(state.env, task.sites),
+              session.revisions(),
+              blind,
+              b.token,
+            );
+            if (!context || current.session !== context.session) {
+              assert(!session.locked, "请先恢复登录会话");
+              assert(
+                !context || context.sites === current.sites,
+                "站点或仓库已变更，请重新生成",
+              );
+              const inputs = task.planInputs;
+              return update(
+                "review",
+                "设备或会话已变化，请重新确认用例后再开始",
+                {
+                  context: current,
+                  inputs,
+                  blind,
+                  summary,
+                  pending,
+                  changes,
+                  steps: inputs.map(
+                    (s) => s.site + " · " + s.caseName + " · " + s.label,
+                  ),
+                },
+              );
+            }
+          }
+          const proposal = task.cloudPlan
+            ? {
+                ...restore(false),
+                sites: task.sites,
+                scope: task.routineTitle || task.title,
+                goal: task.goal || "执行已确认的团队用例",
+              }
+            : JSON.parse(fs.readFileSync(planFile));
           if (task.dataPlan === scriptRecipe && task.planInputs)
             assert(
               isDeepStrictEqual(proposal.steps, task.planInputs),
@@ -572,10 +693,13 @@ export function attachWorker(
         }
       }
       await update("running", "等待 Chrome 执行");
-      if (!task.routineId) fs.rmSync(file, { force: true });
+      if (task.cloudPlan || !task.routineId) fs.rmSync(file, { force: true });
     }
     if (!run) {
-      await update("blocked", "找不到本机执行记录");
+      await update(
+        "blocked",
+        "执行记录丢失，为避免重复提交已停止。请先核对上次执行结果再重跑",
+      );
       return;
     }
     if (run.status === "waiting") {
@@ -652,12 +776,17 @@ export function attachWorker(
         }
       }
     }
-    await update(
+    const ack = await update(
       run.status,
       run.status === "partial"
         ? `已通过 ${groups.filter((g) => g.status === "passed").length} 条 · 待补充 ${run.pending.length} 项`
         : run.error || "执行结束",
       report,
     );
+    if (ack.storedResult) {
+      run.syncedDevice = b.device;
+      run.cloudSyncedAt = Date.now();
+      save();
+    }
   }
 }

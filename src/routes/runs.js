@@ -1,8 +1,43 @@
+import fs from "node:fs";
+import path from "node:path";
 import { checkDataPlan } from "../domain/test-data.js";
 import { assert, short, selectedEnv, addresses } from "../domain/validation.js";
 import { groupCases, setupFor } from "../domain/cases.js";
 import { validateRun } from "../domain/script-plan.js";
 import { validateBlind } from "../domain/blind.js";
+
+export function collectShots(r, clear = false) {
+  const shots = new Set();
+  const take = (entry) => {
+    if (entry?.shot) {
+      shots.add(entry.shot);
+      if (clear) delete entry.shot;
+    }
+  };
+  for (const x of r.results || []) take(x);
+  for (const g of r.cases || [])
+    for (const a of g.attempts || []) {
+      for (const x of a.setup || []) take(x);
+      for (const x of a.results || []) take(x);
+    }
+  return [...shots];
+}
+
+export function unlinkShots(dir, shots) {
+  if (!dir) return 0;
+  let removed = 0;
+  for (const name of shots) {
+    if (!/^[a-zA-Z0-9._-]+\.png$/.test(name)) continue;
+    const file = path.join(dir, path.basename(name));
+    try {
+      if (fs.existsSync(file)) {
+        fs.unlinkSync(file);
+        removed++;
+      }
+    } catch {}
+  }
+  return removed;
+}
 export const runRoutes = {
   "/run"({ state, sessions, allRuns, base }, d) {
     let demo = !!d.demo,
@@ -166,8 +201,50 @@ export const runRoutes = {
       (r) =>
         r.id !== d.id ||
         r.teamId ||
-        !["waiting", "confirmed"].includes(r.status),
+        !["waiting", "confirmed", "queued"].includes(r.status),
     );
+  },
+  "/abort"({ state }, d) {
+    const r = state.runs.find((x) => x.id === d.id);
+    assert(r && !r.teamId, "未找到可中止的本机任务");
+    if (["waiting", "confirmed", "queued"].includes(r.status)) {
+      state.runs = state.runs.filter((x) => x.id !== d.id);
+      return;
+    }
+    assert(r.status === "running", "仅运行中的任务可以中止");
+    r.abortRequested = true;
+    if (!r.dataPlan) r._abort?.(); // Keep the browser available for protected cleanup.
+  },
+  "/delete-run"({ state, dir }, d) {
+    const r = state.runs.find((x) => x.id === d.id);
+    assert(r && !r.teamId && r.end, "仅可删除已结束的本机任务");
+    unlinkShots(dir, collectShots(r));
+    state.runs = state.runs.filter((x) => x.id !== d.id);
+  },
+  "/cleanup"({ state, dir, save, view }, d = {}) {
+    const keepRuns = Number(d.keepRuns ?? 30);
+    const maxAgeDays = Number(d.maxAgeDays ?? 14);
+    assert(
+      Number.isInteger(keepRuns) &&
+        keepRuns > 0 &&
+        keepRuns <= 500 &&
+        Number.isInteger(maxAgeDays) &&
+        maxAgeDays > 0 &&
+        maxAgeDays <= 365,
+      "清理范围无效",
+    );
+    const cutoff = Date.now() - maxAgeDays * 86400000;
+    let finishedIndex = 0;
+    let removedShots = 0;
+    for (const r of state.runs) {
+      if (!r.end || r.teamId) continue;
+      finishedIndex++;
+      if (finishedIndex > keepRuns || r.end < cutoff) {
+        removedShots += unlinkShots(dir, collectShots(r, true));
+      }
+    }
+    save();
+    return { removedShots, project: view(state) };
   },
   "/approve"({ state }, d) {
     const r = state.runs.find((x) => x.id === d.id);

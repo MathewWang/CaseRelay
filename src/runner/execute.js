@@ -5,18 +5,23 @@ import { createSteps } from "../runner/steps.js";
 import { executeCases } from "../runner/cases.js";
 export async function executeRun(r, { base, dir, save, sessions, agent }) {
   let browser;
+  Object.defineProperty(r, "_abort", {
+    value: () => browser?.close().catch(() => {}),
+    configurable: true,
+  });
   try {
     browser = await chromium.launch({
       channel: "chrome",
       headless: !r.visible,
     });
+    if (r.abortRequested) throw Error("发起人已中止任务");
     if (r.dataPlan === scriptRecipe)
       return await executeScriptReview(r, { browser, base, sessions, save });
     await executeCases(
       r,
       createSteps(r, { browser, base, dir, save, sessions }),
     );
-    if (r.goal && r.status === "failed") {
+    if (r.goal && r.status === "failed" && !r.abortRequested) {
       r.analyzing = true;
       save();
       agent
@@ -30,17 +35,25 @@ export async function executeRun(r, { base, dir, save, sessions, agent }) {
     }
   } catch (e) {
     r.status = "blocked";
+    const aborted = !!r.abortRequested;
     for (const g of r.cases || [])
       if (g.status === "running") {
         g.status = "blocked";
-        g.reason = e.message.includes("登录会话") ? e.message : "执行中断";
+        g.reason = aborted
+          ? "发起人已中止任务"
+          : e.message.includes("登录会话")
+            ? e.message
+            : "执行中断";
         if (g.attempts.length) g.attempts.at(-1).status = "blocked";
       }
-    r.error =
-      e.cause === "data-policy" || e.message.includes("登录会话")
+    r.error = aborted
+      ? "发起人已中止任务"
+      : e.cause === "data-policy" || e.message.includes("登录会话")
         ? e.message
         : "浏览器启动或运行中断，请检查 Chrome 后重新运行";
   } finally {
+    delete r._abort;
+    delete r.abortRequested;
     await browser?.close().catch(() => {});
     r.end = Date.now();
     save();

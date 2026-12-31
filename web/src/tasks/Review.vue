@@ -11,10 +11,14 @@ const labels = {
   open: "打开站点",
   reload: "刷新页面",
   click: "点击",
+  hover: "悬浮",
   fill: "填写",
+  select: "选择",
+  clear: "清空",
   enter: "按回车",
   see: "验证可见",
   absent: "验证消失",
+  url: "验证地址",
 };
 </script>
 <template>
@@ -63,8 +67,14 @@ const labels = {
         v-model="s.target"
         aria-label="目标"
       /><input
-        v-if="s.action === 'fill'"
+        v-if="s.action === 'click'"
+        v-model="s.scope"
+        placeholder="限定行/区域文字 · 可选"
+        aria-label="定位范围"
+      /><input
+        v-if="s.action === 'fill' || s.action === 'select'"
         v-model="s.value"
+        :placeholder="s.action === 'select' ? '选项文字' : '输入内容'"
         aria-label="输入内容"
       /></div
   ></template>
