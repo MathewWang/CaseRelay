@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ChevronRight } from "lucide-vue-next";
 import { caseRows, final } from "./caseRows";
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { editScene, scriptRecipe } from "../../../src/domain/script-recipe.js";
 import { discoveryItem } from "../../../src/domain/discovery.js";
 import CaseShare from "./CaseShare.vue";
@@ -55,6 +55,43 @@ const rows = computed(() =>
       ),
   ),
 );
+const live = computed(() => {
+  if (props.task.status !== "running") return null;
+  const text = props.task.progress || "";
+  const m = text.match(/第\s*(\d+)\s*\/\s*(\d+)\s*步/);
+  if (!m) return null;
+  const step = Number(m[1]);
+  const withSteps = rows.value.filter((r) => r.steps?.length);
+  if (!withSteps.length) return null;
+  const matched =
+    withSteps.length === 1
+      ? withSteps[0]
+      : withSteps.find(
+          (r) =>
+            text.startsWith(r.name + " · ") ||
+            text.startsWith(cleanName(r.name) + " · "),
+        );
+  return matched ? { row: matched.i, step } : null;
+});
+watch(
+  () => [props.task.status, live.value?.row, rows.value.length] as const,
+  ([status, activeRow]) => {
+    if (activeRow !== undefined) expanded.value = activeRow;
+    else if (
+      ["approved", "running"].includes(status) &&
+      expanded.value === undefined &&
+      rows.value.length === 1
+    )
+      expanded.value = rows.value[0].i;
+  },
+  { immediate: true },
+);
+function stepState(rowIndex: number, stepIndex: number) {
+  if (!live.value || live.value.row !== rowIndex) return "";
+  if (stepIndex + 1 === live.value.step) return "step-active";
+  if (stepIndex + 1 < live.value.step) return "step-done";
+  return "step-pending";
+}
 function confirmSkip(note: string) {
   const index = selected.value;
   if (index === undefined) return;
@@ -101,7 +138,19 @@ function confirmSkip(note: string) {
           :failed="['failed', 'blocked'].includes(status)"
         />
         <ol v-if="steps">
-          <li v-for="(step, n) in steps" :key="n">{{ step }}</li>
+          <li
+            v-for="(step, n) in steps"
+            :key="n"
+            :class="stepState(i, n)"
+          >
+            <span>{{ step }}</span>
+            <em v-if="stepState(i, n) === 'step-active'" class="stepTag"
+              >执行中</em
+            >
+            <em v-else-if="stepState(i, n) === 'step-done'" class="stepDone"
+              >✓</em
+            >
+          </li>
         </ol>
         <p v-if="item && !final(item.result) && !canAct" class="tip">
           {{
@@ -412,6 +461,38 @@ ol {
   margin: 0;
   padding-left: 20px;
   line-height: 1.9;
+}
+ol li {
+  padding: 3px 8px;
+  border-radius: 6px;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+ol li.step-active {
+  background: #f1eeff;
+  color: var(--p);
+  font-weight: 600;
+}
+ol li.step-done {
+  color: #09805a;
+}
+ol li.step-pending {
+  color: var(--m);
+}
+.stepTag {
+  font-style: normal;
+  font-size: 11px;
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--p);
+  color: #fff;
+  font-weight: 500;
+}
+.stepDone {
+  font-style: normal;
+  margin-left: 6px;
+  font-size: 12px;
+  font-weight: 600;
 }
 @media (max-width: 440px) {
   .caseHead {

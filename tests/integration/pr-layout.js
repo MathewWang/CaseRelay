@@ -22,6 +22,13 @@ const blocked = {
   status: "blocked",
   report: { pending: [{ name: "检查执行步骤", needs: "缺少可见性验证" }] },
 };
+const cancelled = {
+  ...blocked,
+  id: "cancelled",
+  title: "Cancelled PR #42",
+  status: "cancelled",
+  report: {},
+};
 const refs = [
   "#10079 Short title",
   "#10078 feat(web): " +
@@ -114,11 +121,13 @@ try {
       "/config.json": { api: origin },
       "/team":
         path === "/team" && route.request().postDataJSON().action === "detail"
-          ? blocked
+          ? route.request().postDataJSON().id === cancelled.id
+            ? cancelled
+            : blocked
           : {
               user: "member",
               devices: [device],
-              tasks: [blocked],
+              tasks: [blocked, cancelled],
               routines: pin
                 ? [pin]
                 : routine
@@ -198,12 +207,12 @@ try {
   await page.locator(".drawer .head button[aria-label='关闭窗口']").click();
 
   await page.getByRole("button", { name: "管理固定任务" }).click();
-  for (const text of ["新建固定任务", "使用首页 Feed 示例", "保存固定任务"])
+  for (const text of ["新建固定任务", "使用首页 Feed 示例", "保存并生成用例"])
     await page.getByText(text, { exact: true }).click();
-  await page
-    .locator(".drawer")
-    .getByText("生成用例", { exact: true })
-    .waitFor();
+  await page.getByText(/方案未通过步骤校验/).waitFor();
+  assert.deepEqual(triggers.splice(0), [
+    { action: "triggerRoutine", id: "feed" },
+  ]);
   assert.equal(routine.title, "例行首页 Feed 回归");
   assert.equal(routine.device, "test");
   assert.deepEqual(routine.sites, ["web"]);
@@ -282,7 +291,9 @@ try {
     0,
   );
   assert.equal(triggers.length, 1);
-  await page.getByText("调整并重新生成", { exact: true }).click();
+  await page.locator(".drawer .head button[aria-label='关闭窗口']").click();
+  await page.getByText(cancelled.title, { exact: true }).click();
+  await page.getByText("重新生成", { exact: true }).click();
   assert.equal(await page.getByPlaceholder("PR 编号").inputValue(), "42");
   assert.equal(await page.getByLabel(/测试目标/).inputValue(), blocked.goal);
   await page.getByText("读取 PR", { exact: true }).click();

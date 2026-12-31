@@ -155,6 +155,7 @@ export type Task = {
 };
 export type Board = {
   routinePlans?: Task[];
+  routineRuns?: Task[];
   archived?: Pick<Task, "device" | "project" | "projectId">[];
   routines?: Routine[];
   name: string;

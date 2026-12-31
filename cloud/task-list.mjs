@@ -9,6 +9,7 @@ async function loadBoard(user, name, b) {
   const scope = b.scope || "";
   check(typeof scope === "string" && scope.length <= 200);
   const routinePlans = [];
+  const routineRuns = [];
   const [templates, devices, archived, tasks] = await Promise.all([
     list(routines, 10000),
     list("devices", 10000),
@@ -19,9 +20,24 @@ async function loadBoard(user, name, b) {
       false,
       b.batch,
       scope,
-      taskFilter(user, routinePlans),
+      taskFilter(user, routinePlans, routineRuns),
     ),
   ]);
+  const serialize = (t) => {
+    const {
+      report,
+      planInputs,
+      savedCases,
+      legacySteps,
+      baseInputs,
+      scenarios,
+      ...task
+    } = present(t);
+    return {
+      ...task,
+      followUp: followUpStatus(report),
+    };
+  };
   return {
     archived,
     user,
@@ -29,22 +45,8 @@ async function loadBoard(user, name, b) {
     routines: templates.filter((r) => !scope || projectKey(r) === scope),
     devices: devices.map(publicDevice),
     routinePlans,
-    tasks: tasks
-      .map(present)
-      .map(
-        ({
-          report,
-          planInputs,
-          savedCases,
-          legacySteps,
-          baseInputs,
-          scenarios,
-          ...task
-        }) => ({
-          ...task,
-          followUp: followUpStatus(report),
-        }),
-      ),
+    routineRuns: routineRuns.map(serialize),
+    tasks: tasks.map(serialize),
   };
 }
 export const task_list = { list: loadBoard };

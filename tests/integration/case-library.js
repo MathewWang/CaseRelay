@@ -48,11 +48,11 @@ try {
   await p.goto(origin);
   await p.getByText(task.title, { exact: true }).click();
   const drawer = p.locator(".drawer");
-  await drawer.getByText("维护用例").click();
-  const modal = p.getByRole("dialog", { name: "维护用例" });
+  await drawer.getByText("编辑用例").click();
+  const modal = p.getByRole("dialog", { name: "编辑用例" });
   await modal.getByLabel("审核范围").selectOption("description");
   await modal.getByText("10 步").waitFor();
-  await modal.getByText("确认保存用例").click();
+  await modal.getByText("保存用例").click();
   await modal.getByText("已保存，尚未执行。").waitFor();
   assert.deepEqual(sent, ["caseSet", "saveCaseSet"]);
   assert.equal(task.planInputs.length, 8);

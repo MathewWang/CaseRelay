@@ -53,9 +53,13 @@ export async function executeCases(r, { prepare, closePages, step, save }) {
           }
         }
         if (!r.abortRequested && attempt.setup.every((s) => s.ok)) {
-          for (const c of body) {
+          for (const [stepIndex, c] of body.entries()) {
             if (skip() || r.abortRequested) break;
-            const out = await step(runtime, c, phase);
+            const out = await step(
+              runtime,
+              c,
+              `${phase} · 第 ${stepIndex + 1}/${body.length} 步`,
+            );
             attempt.results.push(out);
             save();
             if (!out.ok && r.goal) break;

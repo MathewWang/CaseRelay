@@ -476,10 +476,12 @@ export function attachWorker(
           task.sourceId ? "正在读取原用例" : "正在读取页面并生成方案",
         );
       const blind =
-        !task.pr &&
-        !task.routineId &&
-        !task.dataPlan &&
-        (!task.parentId || task.readOnlyBlind === true);
+        task.readOnlyBlind === true ||
+        (!task.pr &&
+          !task.routineId &&
+          !task.dataPlan &&
+          !task.goal?.trim() &&
+          !task.parentId);
       const goal =
         (task.instruction
           ? [task.goal, "追加要求：" + task.instruction].join("。")
@@ -639,22 +641,24 @@ export function attachWorker(
                 !context || context.sites === current.sites,
                 "站点或仓库已变更，请重新生成",
               );
-              const inputs = task.planInputs;
-              return update(
-                "review",
-                "设备或会话已变化，请重新确认用例后再开始",
-                {
-                  context: current,
-                  inputs,
-                  blind,
-                  summary,
-                  pending,
-                  changes,
-                  steps: inputs.map(
-                    (s) => s.site + " · " + s.caseName + " · " + s.label,
-                  ),
-                },
-              );
+              if (!task.routineId) {
+                const inputs = task.planInputs;
+                return update(
+                  "review",
+                  "设备或会话已变化，请重新确认用例后再开始",
+                  {
+                    context: current,
+                    inputs,
+                    blind,
+                    summary,
+                    pending,
+                    changes,
+                    steps: inputs.map(
+                      (s) => s.site + " · " + s.caseName + " · " + s.label,
+                    ),
+                  },
+                );
+              }
             }
           }
           const proposal = task.cloudPlan
@@ -743,13 +747,19 @@ export function attachWorker(
           };
         }),
       })),
-      steps: run.results.map(
-        (x) =>
+      steps: run.results.map((x) => {
+        const diag = [
+          ...(x.diagnostics?.networkErrors || []).slice(0, 2),
+          ...(x.diagnostics?.consoleErrors || []).slice(0, 1),
+        ];
+        return (
           (x.skipped ? "跳过" : x.ok ? "通过" : "失败") +
           " · " +
           x.label +
-          (x.error ? " · " + x.error : ""),
-      ),
+          (x.error ? " · " + x.error : "") +
+          (diag.length ? " [" + diag.join("; ") + "]" : "")
+        );
+      }),
       images: [],
       imageSteps: {},
     };

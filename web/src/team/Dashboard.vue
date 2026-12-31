@@ -48,8 +48,8 @@ const query = ref("");
 const filters = [
   { title: "全部任务", short: "全部", icon: Layers, test: (_: Task) => true },
   {
-    title: "处理中",
-    short: "处理中",
+    title: "进行中",
+    short: "进行中",
     icon: RefreshCw,
     test: (t: Task) =>
       props.ongoing.includes(t.status) ||
@@ -62,13 +62,13 @@ const filters = [
     test: (t: Task) => t.status === "review" || t.followUp === "review",
   },
   {
-    title: "测试失败",
-    short: "测试失败",
+    title: "有失败",
+    short: "有失败",
     icon: ShieldAlert,
     test: (t: Task) => t.hasFailure || t.status === "failed",
   },
   {
-    short: "待我操作",
+    short: "待我处理",
     test: (t: Task) =>
       t.owner === props.board.user &&
       !t.parentId &&
@@ -79,7 +79,7 @@ const filters = [
             ["blocked", "partial", "failed"].includes(t.status)))),
   },
   {
-    short: "已确认",
+    short: "待执行",
     test: (t: Task) => t.status === "confirmed" || t.followUp === "confirmed",
   },
 ];
@@ -180,7 +180,7 @@ function title(t: Task) {
       :items="board.routines || []"
       :plans="board.routinePlans || []"
       :tasks="
-        [...(board.routinePlans || []), ...board.tasks].sort(
+        [...(board.routinePlans || []), ...(board.routineRuns || [])].sort(
           (a, b) => b.created - a.created,
         )
       "
@@ -213,7 +213,7 @@ function title(t: Task) {
           </button>
           <button @click="$emit('batch', '')">返回全部任务</button>
         </template>
-        <template v-else><h2>最近 100 条任务</h2></template>
+        <template v-else><h2>临时测试任务</h2></template>
         <div class="row chips">
           <button
             v-for="n in tabs"
@@ -234,10 +234,10 @@ function title(t: Task) {
       </div>
       <div v-if="!board.tasks.length" class="dashboard-empty">
         <Layers :size="30" />
-        <h2>还没有共享任务</h2>
-        <p>关联项目后，选择 PR 或直接发起回归测试。</p>
+        <h2>还没有临时测试任务</h2>
+        <p>点击「新建任务」描述测试内容，AI 会自动分析并生成可编辑的测试用例。</p>
         <button v-if="!readonly" @click="$emit('create')">
-          开始第一次回归
+          新建测试任务
         </button>
       </div>
       <div v-else-if="!rows.length" class="dashboard-empty">

@@ -199,7 +199,7 @@ try {
   await page.locator("#web").fill("https://example.test");
   await page.getByText("保存并继续").click();
   await page.getByText("确认关联项目", { exact: true }).click();
-  await page.getByText("还没有共享任务").waitFor();
+  await page.getByText("还没有临时测试任务").waitFor();
   assert.equal(calls.at(-1), "runner/third");
   assert.equal((await picker.innerText()).trim(), "Third");
   await picker.click();

@@ -152,43 +152,51 @@ export function isRoutinePlan(t) {
       (t.status === "blocked" && !t.report?.cases?.length))
   );
 }
-export function taskFilter(user, plans) {
+export function taskFilter(user, plans, runs) {
   const seen = new Set();
+  const seenRuns = new Set();
   return (t) => {
     if (t.parentId) return false;
-    if (!isRoutinePlan(t)) return true;
-    if (
-      t.owner === user &&
-      !seen.has(t.routineId) &&
-      !["archived", "cancelled"].includes(t.status)
-    ) {
-      seen.add(t.routineId);
-      const {
-        id,
-        routineId,
-        revision,
-        device,
-        projectId,
-        sites,
-        status,
-        title,
-        created,
-        owner,
-      } = t;
-      plans.push({
-        id,
-        routineId,
-        revision,
-        device,
-        projectId,
-        sites,
-        status,
-        title,
-        created,
-        owner,
-      });
+    if (t.routineId) {
+      if (isRoutinePlan(t)) {
+        if (
+          t.owner === user &&
+          !seen.has(t.routineId) &&
+          !["archived", "cancelled"].includes(t.status)
+        ) {
+          seen.add(t.routineId);
+          const {
+            id,
+            routineId,
+            revision,
+            device,
+            projectId,
+            sites,
+            status,
+            title,
+            created,
+            owner,
+          } = t;
+          plans.push({
+            id,
+            routineId,
+            revision,
+            device,
+            projectId,
+            sites,
+            status,
+            title,
+            created,
+            owner,
+          });
+        }
+      } else if (runs && t.owner === user && !seenRuns.has(t.routineId)) {
+        seenRuns.add(t.routineId);
+        runs.push(t);
+      }
+      return false;
     }
-    return false;
+    return true;
   };
 }
 export function followUpStatus(report) {

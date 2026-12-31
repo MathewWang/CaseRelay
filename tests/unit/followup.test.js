@@ -43,8 +43,9 @@ test("closing tasks cannot turn failures or environmental blocks into passes", (
 });
 
 import { taskFilter, followUpStatus } from "../../cloud/followup.mjs";
-test("only test tasks count toward the dashboard limit; plans stay on the shelf", () => {
+test("only temporary test tasks count toward the dashboard limit; routine plans and runs stay on the shelf", () => {
   const plans = [],
+    runs = [],
     r = { owner: "me", routineId: "r" };
   const rows = [
     { parentId: "main", status: "blocked" },
@@ -56,12 +57,16 @@ test("only test tasks count toward the dashboard limit; plans stay on the shelf"
     { id: "normal", status: "review" },
   ];
   assert.deepEqual(
-    rows.filter(taskFilter("me", plans)).map((t) => t.id),
-    ["execution", "main", "normal"],
+    rows.filter(taskFilter("me", plans, runs)).map((t) => t.id),
+    ["main", "normal"],
   );
   assert.deepEqual(
     plans.map((t) => t.id),
     ["draft"],
+  );
+  assert.deepEqual(
+    runs.map((t) => t.id),
+    ["execution"],
   );
   assert.equal(
     followUpStatus({

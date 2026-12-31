@@ -21,7 +21,7 @@ export function definition(root) {
       root.planContext?.blind ??
       root.report?.blind ??
       root.readOnlyBlind ??
-      (!root.pr && !root.routineId && !root.dataPlan),
+      (!root.pr && !root.routineId && !root.dataPlan && !root.goal?.trim()),
   };
 }
 export function saveDefinition(root, request, version) {

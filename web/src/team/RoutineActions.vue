@@ -39,16 +39,16 @@ const active = computed(() =>
       :disabled="busy"
       @click="$emit('action', 'cases', routine.confirmedId)"
     >
-      维护用例
+      编辑用例
     </button>
     <button
-      v-if="!active && (draft || routine.confirmedId || routine.reuseId)"
+      v-if="!compact && !active && (draft || routine.confirmedId || routine.reuseId)"
       :disabled="busy"
       @click="$emit('action', 'refresh', routine.id)"
-      title="刷新用例"
-      aria-label="刷新用例"
+      title="重新生成用例"
+      aria-label="重新生成用例"
     >
-      <RefreshCw :size="16" /><span v-if="!compact">刷新用例</span>
+      <RefreshCw :size="16" /><span>重新生成</span>
     </button>
     <button
       v-if="draft && (!compact || !active)"

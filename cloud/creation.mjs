@@ -83,6 +83,77 @@ async function savePin(user, name, b) {
   } catch (e) {
     check(false, e.message);
   }
+  const inputs =
+    source.savedCases?.inputs || source.planInputs || source.report?.inputs;
+  const canFreeze =
+    !!source.confirmedAt &&
+    Array.isArray(inputs) &&
+    inputs.length > 0 &&
+    source.status !== "cancelled";
+  if (canFreeze) {
+    const now = Date.now();
+    const suiteId = now + "-" + randomUUID();
+    const blind =
+      source.planContext?.blind ??
+      source.report?.blind ??
+      !!item.readOnlyBlind;
+    const context = source.savedContext || source.planContext;
+    const suiteTask = {
+      id: suiteId,
+      created: now,
+      updated: now,
+      owner: user,
+      name,
+      device: item.device,
+      project: item.project,
+      projectId: item.projectId,
+      sites: item.sites,
+      pr: item.pr || 0,
+      dataPlan: item.dataPlan,
+      goal: item.goal,
+      readOnlyBlind: blind,
+      routineId: item.id,
+      routineTitle: item.title,
+      revision: item.revision,
+      title: item.project + " · " + item.title,
+      status: "confirmed",
+      stable: true,
+      confirmedAt: now,
+      ...(context ? { planContext: context, savedContext: context } : {}),
+      planInputs: inputs,
+      savedCases: { version: randomUUID(), inputs },
+      report: {
+        inputs,
+        steps: inputs.map((s) => s.site + " · " + s.caseName + " · " + s.label),
+        blind,
+        summary: source.report?.summary,
+        changes: source.report?.changes,
+        pending: [],
+      },
+      progress: "用例已固定，随时可开始测试",
+    };
+    item = {
+      ...item,
+      confirmedId: suiteId,
+      generated: now,
+      reuseId: undefined,
+    };
+    const putRoutine = record(routines, item.id, item);
+    putRoutine.ConditionExpression = "attribute_not_exists(pk)";
+    const putSuite = record("tasks", suiteId, suiteTask);
+    putSuite.ConditionExpression = "attribute_not_exists(sk)";
+    try {
+      await db.send(
+        new TransactWriteItemsCommand({
+          TransactItems: [{ Put: putRoutine }, { Put: putSuite }],
+        }),
+      );
+    } catch (e) {
+      if (e.name !== "TransactionCanceledException") throw e;
+      return get(routines, item.id);
+    }
+    return item;
+  }
   const putItem = record(routines, item.id, item);
   putItem.ConditionExpression = "attribute_not_exists(pk)";
   try {
@@ -231,7 +302,9 @@ async function createTask(user, name, b) {
           ? "PR #" + pr
           : dataPlan
             ? "自建数据回归"
-            : "盲测回归"),
+            : short(b.goal)
+              ? Array.from(short(b.goal)).slice(0, 32).join("")
+              : "盲测回归"),
     status: "queued",
   });
   if (b.action === "createDay") {

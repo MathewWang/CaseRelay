@@ -53,6 +53,7 @@ const user = ref(""),
 const board = ref<Board>({ name: "", user: "", devices: [], tasks: [] });
 const activity = computed(() => [
   ...(board.value.routinePlans || []),
+  ...(board.value.routineRuns || []),
   ...board.value.tasks,
 ]);
 const mine = computed(() =>
@@ -181,20 +182,20 @@ async function setLimit() {
 }
 
 const labels: Record<string, string> = {
-  queued: "等待设备",
+  queued: "生成中",
   planning: "生成中",
   review: "待确认",
-  confirmed: "已确认",
+  confirmed: "待执行",
   archived: "已存档",
-  approved: "等待执行",
-  running: "执行中",
+  approved: "测试中",
+  running: "测试中",
   passed: "已通过",
-  failed: "测试失败",
+  failed: "有失败",
   skipped: "已跳过",
-  completed: "已完成",
-  partial: "待补充",
+  completed: "已通过",
+  partial: "部分完成",
   cancelled: "已取消",
-  blocked: "执行受阻",
+  blocked: "已阻塞",
 };
 const ongoing = ["queued", "planning", "approved", "running"];
 const newRoutine = ref(false);
@@ -522,8 +523,9 @@ async function replay(id: string) {
 }
 async function routineCreated(t: Task) {
   batch.value = "";
+  const w = wake();
   await show(t);
-  await wake();
+  await w;
 }
 async function revise(t: Task) {
   if (t.routineId) {
@@ -565,6 +567,14 @@ const result = computed(
       "cancelled",
     ].includes(current.value.status),
 );
+function stepProgress(t: Task) {
+  const m = (t.progress || "").match(/第\s*(\d+)\s*\/\s*(\d+)\s*步/);
+  if (!m) return null;
+  const done = Number(m[1]),
+    total = Number(m[2]);
+  if (!total || done > total) return null;
+  return { done, total, pct: Math.round((done / total) * 100) };
+}
 function progressText(t: Task) {
   if (t.status === "review") return "请核对下方用例，确认后仍需手动开始测试。";
   if (t.parentId && ["partial", "blocked", "cancelled"].includes(t.status))
@@ -1293,7 +1303,9 @@ npm start</pre>
                     <small>{{
                       custom
                         ? "仅操作本次创建的记录。请说明如何创建、验证和清理。"
-                        : "只读盲测 · 每站 1 条用例，检查主要文字和刷新结果，不点击或提交表单。"
+                        : goal.trim()
+                          ? "只读验证 · Agent 将根据你的测试目标分析并生成可执行用例，不修改业务数据。"
+                          : "只读盲测 · 留空目标时，每站生成 1 条页面文字与刷新检查。"
                     }}</small>
                   </section>
                   <TestData v-if="custom" v-model="dataPlan" required staged />
@@ -1327,7 +1339,39 @@ npm start</pre>
                     {{ state(newer, labels) }}
                   </button>
                   <div
-                    v-if="
+                    v-if="ongoing.includes(current.status)"
+                    class="hint liveProgress"
+                  >
+                    <div class="row between">
+                      <span class="row liveHead">
+                        <i class="pulseDot" />
+                        <b>{{
+                          current.status === "queued" ||
+                          current.status === "planning"
+                            ? "正在生成测试用例"
+                            : "正在执行测试"
+                        }}</b>
+                      </span>
+                      <small v-if="stepProgress(current)">
+                        {{ stepProgress(current)!.done }} /
+                        {{ stepProgress(current)!.total }} 步
+                      </small>
+                    </div>
+                    <p class="liveStep">{{ progressText(current) }}</p>
+                    <div class="liveBar">
+                      <div
+                        class="liveFill"
+                        :class="{ indeterminate: !stepProgress(current) }"
+                        :style="
+                          stepProgress(current)
+                            ? { width: stepProgress(current)!.pct + '%' }
+                            : undefined
+                        "
+                      />
+                    </div>
+                  </div>
+                  <div
+                    v-else-if="
                       !current.report?.cases?.length &&
                       ((!current.report?.inputs?.length &&
                         !current.planInputs?.length) ||
@@ -1567,7 +1611,18 @@ npm start</pre>
                     "
                     @click="libraryId = current.id"
                   >
-                    维护用例</button
+                    编辑用例</button
+                  ><button
+                    v-if="
+                      !current.parentId &&
+                      !current.routineId &&
+                      !pinned &&
+                      current.confirmedAt &&
+                      current.status !== 'cancelled'
+                    "
+                    @click="run(() => pinTask(current!))"
+                  >
+                    转为固定任务</button
                   ><button
                     v-if="
                       !current.parentId &&
@@ -1577,35 +1632,26 @@ npm start</pre>
                         'passed',
                         'failed',
                         'blocked',
-                        'cancelled',
                       ].includes(current.status) &&
-                      current.confirmedAt &&
-                      current.status !== 'cancelled'
+                      current.confirmedAt
                     "
                     class="primary"
                     @click="run(() => replay(current!.id))"
                   >
                     {{
                       current.dataPlan?.startsWith("【分阶段剧本审核】")
-                        ? "执行已保存用例 · 生成 1 张头像"
-                        : "执行已保存用例"
+                        ? "重新执行 · 生成 1 张头像"
+                        : "重新执行"
                     }}</button
                   ><button
                     v-if="
                       !current.parentId &&
-                      [
-                        'completed',
-                        'partial',
-                        'passed',
-                        'failed',
-                        'blocked',
-                        'cancelled',
-                      ].includes(current.status)
+                      current.status === 'cancelled'
                     "
                     @click="run(() => revise(current!))"
                   >
                     {{
-                      current.routineId ? "管理固定任务" : "调整并重新生成"
+                      current.routineId ? "管理固定任务" : "重新生成"
                     }}</button
                   ><button
                     v-if="
@@ -1651,6 +1697,63 @@ npm start</pre>
   font-size: 13px;
   margin: 5px 0 14px;
   color: var(--m);
+}
+.liveProgress {
+  background: #f5f3ff;
+  border: 1px solid #dfd8ff;
+  margin-bottom: 14px;
+}
+.liveHead {
+  gap: 8px;
+  color: var(--p);
+}
+.pulseDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--p);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+.liveStep {
+  margin: 6px 0 8px;
+  font-size: 13px;
+  color: #363d52;
+  overflow-wrap: anywhere;
+}
+.liveBar {
+  height: 6px;
+  border-radius: 999px;
+  background: #e4defc;
+  overflow: hidden;
+}
+.liveFill {
+  height: 100%;
+  background: var(--p);
+  border-radius: 999px;
+  transition: width 0.25s ease;
+}
+.liveFill.indeterminate {
+  width: 35%;
+  animation: slide 1.3s ease-in-out infinite;
+}
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.85);
+  }
+}
+@keyframes slide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(300%);
+  }
 }
 .head .agentLink {
   margin-left: auto;

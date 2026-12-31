@@ -3,6 +3,7 @@ import { dataContext } from "../browser/test-data.js";
 import { addresses } from "../domain/validation.js";
 import { protect } from "../domain/test-data.js";
 import { validateRun } from "../domain/script-plan.js";
+import { attachDiagnostics } from "./steps.js";
 
 const stages = {
   explore: ui.explore,
@@ -29,7 +30,7 @@ const stages = {
 
 export async function executeScriptReview(
   r,
-  { browser, base, sessions, save },
+  { browser, base, dir, sessions, save },
 ) {
   const urls = addresses(r, base);
   validateRun(r.plan, Object.keys(urls), r);
@@ -41,17 +42,21 @@ export async function executeScriptReview(
     r.use,
     r.versions,
   );
+  const diagnostics = Object.fromEntries(
+    Object.entries(pages).map(([site, p]) => [site, attachDiagnostics(p)]),
+  );
   await runStages(
     r,
-    { ...pages, urls, key: dataContext("").key.slice(0, 21) },
+    { ...pages, urls, diagnostics, key: dataContext("").key.slice(0, 21) },
     save,
     stages,
+    dir,
   );
 }
 
 // Never restart an uncertain write. Cleanup has its own identity checks and
 // must remain reachable even if review or reporting fails.
-export async function runStages(r, s, save, actions) {
+export async function runStages(r, s, save, actions, dir) {
   const attempt = {
     number: 1,
     setup: [],
@@ -68,26 +73,76 @@ export async function runStages(r, s, save, actions) {
   r.cases = [group];
   const errors = [];
   let failed = false;
-  for (const c of r.plan) {
+  let serial = 0;
+  for (const [index, c] of r.plan.entries()) {
     const out = { label: c.label, ok: false };
     const cleanup = c.target === "clean" && s.id;
     const verify = c.target === "verify" && s.private;
+    const diag = s.diagnostics?.[c.site];
+    const consoleStart = diag?.consoleErrors.length || 0;
+    const networkStart = diag?.networkErrors.length || 0;
     if (errors.length && !cleanup && !verify) out.skipped = true;
-    else
+    else {
       try {
-        r.step = c.label + " · " + s.key;
+        r.step =
+          "第 " +
+          (index + 1) +
+          "/" +
+          r.plan.length +
+          " 步 · " +
+          c.label;
+        try {
+          save();
+        } catch {}
         await actions[c.target](s);
         out.ok = true;
       } catch (e) {
         if (e.cause === "verification") failed = true;
+        const raw = String(e?.message || e || "")
+          .split("\n")[0]
+          .replace(/https?:\/\/[^\s)]+/g, "[站点]")
+          .replace(
+            /(?:bearer\s+|token=|access_token=|password=|secret=)\S+/gi,
+            "[已脱敏]",
+          )
+          .trim()
+          .slice(0, 180);
         out.error =
-          e.cause === "verification" ||
-          e.cause === "data-policy" ||
-          e.message.includes("登录会话")
-            ? e.message
-            : "页面未达到预期状态，请检查登录或控件";
+          e?.cause === "verification" ||
+          e?.cause === "data-policy" ||
+          raw.includes("登录会话")
+            ? raw
+            : raw
+              ? "页面未达到预期状态：" + raw
+              : "页面未达到预期状态，请检查登录或控件";
+        if (diag) {
+          const consoleErrors = [
+            ...new Set(diag.consoleErrors.slice(consoleStart)),
+          ].slice(0, 5);
+          const networkErrors = [
+            ...new Set(diag.networkErrors.slice(networkStart)),
+          ].slice(0, 5);
+          if (consoleErrors.length || networkErrors.length)
+            out.diagnostics = {
+              ...(consoleErrors.length ? { consoleErrors } : {}),
+              ...(networkErrors.length ? { networkErrors } : {}),
+            };
+        }
         errors.push(c.label + " · " + out.error);
       }
+      const page = s[c.site];
+      if (dir && r.id && page?.screenshot) {
+        try {
+          const f = r.id + "-" + serial++ + ".png";
+          await page.screenshot({
+            mask: [page.locator("input[type=password]")],
+            path: dir + "/" + f,
+            timeout: 4000,
+          });
+          out.shot = f;
+        } catch {}
+      }
+    }
     if (c.target === "publish" && s.submitted)
       out.label += " · " + s.key + " · " + (s.id || "未取得 ID，请人工核查");
     r.results.push(out);

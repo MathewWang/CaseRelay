@@ -74,6 +74,7 @@ async function act(fn: () => Promise<void>) {
 async function save() {
   const d = target.value;
   if (!d) return;
+  const isNew = !id.value;
   const saved = await team<Routine>("saveRoutine", {
     id: id.value,
     device: d.id,
@@ -86,6 +87,10 @@ async function save() {
   items.value = [saved, ...items.value.filter((r) => r.id !== saved.id)];
   emit("changed");
   editing.value = false;
+  if (isNew) {
+    const task = await team<Task>("triggerRoutine", { id: saved.id });
+    emit("saved", task);
+  }
 }
 async function remove(r: Routine) {
   if (!confirm("删除「" + r.title + "」？已生成的团队任务和报告会保留。"))
@@ -102,7 +107,7 @@ onMounted(() => {
 <template>
   <div class="body routines" :inert="busy">
     <p class="hint">
-      模板仅自己可见。先生成并确认用例，再点击「开始测试」。新方案确认前仍可使用原版。修改目标、设备或站点后需重新确认。
+      固定任务仅自己可见。新建后会自动生成用例，审阅确认后即可随时一键执行。
     </p>
     <p v-if="error" role="alert">{{ error }}</p>
     <template v-if="!targets.length"
@@ -171,7 +176,7 @@ onMounted(() => {
           class="primary"
           :disabled="!target || !title || !goal || !sites.length"
         >
-          保存固定任务
+          {{ id ? "保存修改" : "保存并生成用例" }}
         </button>
       </div>
     </form>

@@ -167,7 +167,7 @@ watch(
                 :class="plan.status"
                 @click="$emit('show', plan)"
               >
-                方案 · {{ labels[plan.status] }}
+                {{ labels[plan.status] || plan.status }}
               </button>
               <span
                 v-else
@@ -183,10 +183,8 @@ watch(
                   r.draftId
                     ? "待确认"
                     : r.confirmedId
-                      ? "已确认"
-                      : r.reuseId
-                        ? "可复用"
-                        : "未生成"
+                      ? "待执行"
+                      : "待生成"
                 }}</span
               >
               <span v-if="last">最近 {{ stamp(last.created) }}</span
@@ -205,7 +203,7 @@ watch(
                 class="history"
                 @click="$emit('trigger', 'cases', r.confirmedId)"
               >
-                维护用例</button
+                编辑用例</button
               ><button class="history" @click="history = r">执行历史</button>
             </div>
           </div>

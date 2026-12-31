@@ -16,7 +16,13 @@ export async function executeRun(r, { base, dir, save, sessions, agent }) {
     });
     if (r.abortRequested) throw Error("发起人已中止任务");
     if (r.dataPlan === scriptRecipe)
-      return await executeScriptReview(r, { browser, base, sessions, save });
+      return await executeScriptReview(r, {
+        browser,
+        base,
+        dir,
+        sessions,
+        save,
+      });
     await executeCases(
       r,
       createSteps(r, { browser, base, dir, save, sessions }),

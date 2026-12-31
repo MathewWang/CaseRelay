@@ -50,12 +50,12 @@ onMounted(() => {
 <template>
   <dialog
     ref="modal"
-    aria-label="维护用例"
+    aria-label="编辑用例"
     @close="emit('close')"
     @cancel="busy && $event.preventDefault()"
   >
     <header>
-      <b>维护用例</b
+      <b>编辑用例</b
       ><button
         class="ghost"
         aria-label="关闭用例"
@@ -66,7 +66,7 @@ onMounted(() => {
       </button>
     </header>
     <section :inert="busy">
-      <p>保存后，下次执行只跑勾选的用例。历史结果保留。</p>
+      <p>随时增删或调整用例和步骤，保存后下次执行将按新用例运行，历史结果保留。</p>
       <PlanEditor
         v-if="suite"
         :key="suite.version"
@@ -88,7 +88,7 @@ onMounted(() => {
         :disabled="busy || !edits.length"
         @click="action('saveCaseSet')"
       >
-        确认保存用例
+        保存用例
       </button>
       <button
         v-else-if="suite"
