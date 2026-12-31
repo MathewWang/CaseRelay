@@ -1,4 +1,11 @@
 <script setup lang="ts">
+import { platformName, isMobile } from "./mobile";
+function choices(site: string) {
+  if (props.blind) return ["open", "see", "reload"];
+  return isMobile(site)
+    ? ["open", "see", "absent", "click", "scroll", "reload"]
+    : Object.keys(actions).filter((a) => a !== "scroll");
+}
 import { computed, ref, watch } from "vue";
 import { ChevronRight, Pencil, Plus } from "lucide-vue-next";
 import { scriptPlan } from "../../../src/domain/script-recipe.js";
@@ -11,6 +18,7 @@ const props = defineProps<{
 const output = defineModel<CaseStep[] | undefined>();
 const actions: Record<string, string> = {
   open: "打开站点",
+  scroll: "滚动",
   reload: "刷新页面",
   see: "验证可见",
   click: "点击",
@@ -76,6 +84,8 @@ const problem = computed(() => {
       return name + " 需从打开站点开始，并包含可见文字验证";
     const sites = new Set<string>();
     for (const s of g.steps) {
+      if (!choices(s.site).includes(s.action))
+        return name + " 请重新选择当前平台支持的动作";
       if (s.action === "open") sites.add(s.site);
       if (s.action === "select" && !s.value?.trim())
         return name + " 需要填写选项文字";
@@ -128,11 +138,16 @@ function add() {
     })),
   });
 }
+function actionTitle(site: string, action: string) {
+  if (isMobile(site) && action === "open") return "打开应用";
+  if (isMobile(site) && action === "reload") return "重新打开应用";
+  return actions[action];
+}
 function describe(s: CaseStep) {
   if (s.action === "stage") return s.label;
   return (
     (s.scope ? "在「" + s.scope + "」内" : "") +
-    (actions[s.action] || s.label || s.action) +
+    (actionTitle(s.site, s.action) || s.label || s.action) +
     (s.target ? "「" + s.target + "」" : "") +
     (s.value ? " → " + s.value : "")
   );
@@ -204,9 +219,7 @@ function describe(s: CaseStep) {
       <div v-if="g.open" class="inside">
         <ol v-if="!g.editing">
           <li v-for="(s, j) in g.steps" :key="j">
-            <span>{{ s.site === "web" ? "Web" : "运营后台" }}</span>{{
-              describe(s)
-            }}
+            <span>{{ platformName(s.site) }}</span>{{ describe(s) }}
           </li>
         </ol>
         <template v-else>
@@ -215,7 +228,7 @@ function describe(s: CaseStep) {
             <span>{{ j + 1 }}</span>
             <select aria-label="站点" v-model="s.site">
               <option v-for="site in sites" :key="site" :value="site">
-                {{ site === "web" ? "Web" : "运营后台" }}
+                {{ platformName(site) }}
               </option>
             </select>
             <select
@@ -227,25 +240,27 @@ function describe(s: CaseStep) {
                 delete s.scope;
               "
             >
-              <option
-                v-for="a in blind
-                  ? ['open', 'see', 'reload']
-                  : Object.keys(actions)"
-                :key="a"
-                :value="a"
-              >
-                {{ actions[a] }}
+              <option v-for="a in choices(s.site)" :key="a" :value="a">
+                {{ actionTitle(s.site, a) }}
               </option>
             </select>
             <button @click="g.steps.splice(j, 1)">移除</button>
+            <select
+              v-if="s.action === 'scroll'"
+              v-model="s.target"
+              aria-label="滚动方向"
+            >
+              <option value="down">向下</option>
+              <option value="up">向上</option>
+            </select>
             <input
-              v-if="!['open', 'reload', 'enter'].includes(s.action)"
+              v-else-if="!['open', 'reload', 'enter'].includes(s.action)"
               v-model="s.target"
               placeholder="页面上的精确文字"
               maxlength="180"
             />
             <input
-              v-if="s.action === 'click'"
+              v-if="s.action === 'click' && !isMobile(s.site)"
               v-model="s.scope"
               placeholder="所在行或区域的文字（可选）"
               maxlength="120"

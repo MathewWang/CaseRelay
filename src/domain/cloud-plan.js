@@ -1,5 +1,5 @@
 import { createHash, createHmac } from "node:crypto";
-import { selectedEnv, assert } from "./validation.js";
+import { platforms, selectedEnv, assert } from "./validation.js";
 import { replayPlan, caseRetry } from "./replay.js";
 import { groupCases } from "./cases.js";
 import { scriptRecipe } from "./script-recipe.js";
@@ -7,7 +7,7 @@ import { checkDataPlan } from "./test-data.js";
 
 // A site identity survives moving to a new machine. Session proof does not.
 export function planContext(env, versions, blind, token) {
-  const keys = ["admin", "web"].filter((k) => env[k]);
+  const keys = platforms.filter((k) => env[k]);
   const sites = createHash("sha256")
     .update(JSON.stringify([env.repo || "", ...keys.map((k) => [k, env[k]])]))
     .digest("hex");

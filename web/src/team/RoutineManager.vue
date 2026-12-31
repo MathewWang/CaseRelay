@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { platformName } from "./mobile";
 import { confirmAction } from "../shared/confirmation";
 import { projectKey } from "./projects";
 import TestData from "../shared/TestData.vue";
@@ -154,7 +155,7 @@ onMounted(() => {
       <div v-if="target" class="row">
         <label v-for="s in target.sites" :key="s"
           ><input type="checkbox" v-model="sites" :value="s" />{{
-            s === "admin" ? "运营后台" : "Web"
+            platformName(s)
           }}</label
         >
       </div>
@@ -197,9 +198,7 @@ onMounted(() => {
         <h3>{{ r.title }}</h3>
         <small
           >{{ r.project }} ·
-          {{
-            r.sites.map((s) => (s === "admin" ? "运营后台" : "Web")).join(" + ")
-          }}</small
+          {{ r.sites.map((s) => platformName(s)).join(" + ") }}</small
         >
         <p v-if="r.pr">关联 PR #{{ r.pr }}</p>
         <p v-else-if="r.readOnlyBlind">只读盲测</p>

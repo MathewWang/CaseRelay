@@ -18,7 +18,9 @@ export async function runner(token, b) {
     check(Array.isArray(b.projects) && b.projects.length);
     const projects = b.projects.map((p) => {
       check(/^(default|[a-f0-9-]{36})$/.test(p.projectId) && short(p.project));
-      const sites = ["web", "admin"].filter((k) => p.sites?.includes(k));
+      const sites = ["web", "admin", "ios", "android"].filter((k) =>
+        p.sites?.includes(k),
+      );
       check(sites.length);
       return {
         projectId: p.projectId,
@@ -79,6 +81,8 @@ export async function runner(token, b) {
             task.owner !== d.owner ||
             task.device !== d.id ||
             !statuses[task.status] ||
+            (task.sites?.some((s) => s === "ios" || s === "android") &&
+              !b.mobile) ||
             (task.scenarios?.length && !b.scenarios) ||
             (task.planRef && !b.separateStart)
           )

@@ -1,3 +1,4 @@
+import { inspectMobile } from "../mobile/driver.js";
 import { loadPlan } from "../browser/page-load.js";
 import { discoveryPlan, isDiscoveryCheck } from "../browser/discovery.js";
 import { assert, short, selectedEnv, addresses } from "../domain/validation.js";
@@ -25,7 +26,13 @@ export const planningRoutes = {
     }
     const env = { ...(demo ? state.env : selectedEnv(state.env, d.sites)) };
     const urls = addresses({ env, demo, id: Date.now() }, base);
-    assert(Object.keys(urls).length && short(d.goal), "请填写测试目标和站点");
+    const mobile = !demo && !!(env.ios || env.android);
+    if (mobile)
+      assert(!d.dataPlan, "App 首版仅支持只读回归，请单独运行自建数据任务");
+    assert(
+      (mobile || Object.keys(urls).length) && short(d.goal),
+      "请填写测试目标和站点",
+    );
     if (!demo) assert(!sessions.locked, "会话无法解密，请在项目设置重新加载");
     let preset = null;
     if (!demo && d.presetId) {
@@ -39,7 +46,7 @@ export const planningRoutes = {
       ? []
       : sessions.sessionInfo().filter((k) => k !== preset?.site);
     const versions = demo ? {} : sessions.revisions();
-    if (isDiscoveryCheck(d))
+    if (!mobile && isDiscoveryCheck(d))
       return {
         steps: discoveryPlan(d.goal.split("。")[0]),
         summary:
@@ -109,7 +116,7 @@ export const planningRoutes = {
         diffs[0]?.sha === d.originalSha,
         "PR 已更新，请从原任务重新生成，避免合并不同版本的结果",
       );
-    if (d.supplement && d.loadScope && !d.dataPlan && !demo) {
+    if (!mobile && d.supplement && d.loadScope && !d.dataPlan && !demo) {
       const scope = d.loadScope;
       const admin = /运营后台|管理后台|后台|\bopr\b|\badmin\b/i.test(scope),
         web = /\bweb\b|前台/i.test(scope);
@@ -162,19 +169,23 @@ export const planningRoutes = {
     );
     const path = manual.length ? manual : d.rediscover ? [] : remembered;
     const visual = agent.visual && !demo && !d.dataPlan;
-    const outline = await sessions.inspect(urls, demo, use, {
-      visual,
-      filters: !!d.caseLimit,
-      goal: blind ? "" : goal,
-      blind,
-      path,
-      choose: (labels, route, image) =>
-        agent
-          .chooseMenu(state.agent, goal, labels, route, image)
-          .catch(() => ""),
-    });
+    const outline = Object.keys(urls).length
+      ? await sessions.inspect(urls, demo, use, {
+          visual,
+          filters: !!d.caseLimit,
+          goal: blind ? "" : goal,
+          blind,
+          path,
+          choose: (labels, route, image) =>
+            agent
+              .chooseMenu(state.agent, goal, labels, route, image)
+              .catch(() => ""),
+        })
+      : {};
+    if (mobile) Object.assign(outline, await inspectMobile(state, env));
     const loginRequired = Object.keys(outline).filter(
-      (site) => site !== preset?.site && loginGate(outline[site].text),
+      (site) =>
+        urls[site] && site !== preset?.site && loginGate(outline[site].text),
     );
 
     const navigation = outline.admin?.navigation;

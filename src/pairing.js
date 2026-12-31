@@ -55,6 +55,7 @@ export function attachPairing(
       ![
         "/team/setup",
         "/team/presets",
+        "/team/mobile",
         "/agent-status",
         "/team/create",
         "/team/limit",

@@ -19,7 +19,7 @@ export function setupFor(run, group) {
   }
   const prefix = run.plan.slice(0, group.start);
   const needed = new Set();
-  for (const site of ["admin", "web"]) {
+  for (const site of ["admin", "web", "ios", "android"]) {
     if (!sites.has(site) || sites.has("opened:" + site)) continue;
     const start = prefix.findLastIndex(
       (s) => s.site === site && s.action === "open",
@@ -35,7 +35,8 @@ export function setupFor(run, group) {
     );
     for (let i = start; i < group.start; i++) {
       const s = prefix[i];
-      if (s.site !== site || ["see", "absent", "url"].includes(s.action)) continue;
+      if (s.site !== site || ["see", "absent", "url"].includes(s.action))
+        continue;
       if (i >= boundary || ["open", "menu"].includes(s.action)) needed.add(i);
     }
   }

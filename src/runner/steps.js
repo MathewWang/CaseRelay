@@ -1,4 +1,5 @@
 import { dataContext } from "../browser/test-data.js";
+import { mobileStep } from "../mobile/driver.js";
 import { perform } from "../browser/actions.js";
 import { addresses } from "../domain/validation.js";
 
@@ -44,18 +45,22 @@ export function attachDiagnostics(page) {
   return state;
 }
 
-export function createSteps(r, { browser, sessions, presets, base, dir, save }) {
+export function createSteps(
+  r,
+  { browser, sessions, presets, base, dir, save, handles = {} },
+) {
   async function prepare() {
     const urls = addresses(r, base);
-    const pages = r.goal
-      ? await sessions.openPages(
-          browser,
-          urls,
-          r.demo,
-          r.use || [],
-          r.versions || {},
-        )
-      : {};
+    const pages =
+      r.goal && browser
+        ? await sessions.openPages(
+            browser,
+            urls,
+            r.demo,
+            r.use || [],
+            r.versions || {},
+          )
+        : {};
     if (!r.goal) {
       const ctx = await browser.newContext({
         viewport: { width: 1180, height: 760 },
@@ -93,6 +98,14 @@ export function createSteps(r, { browser, sessions, presets, base, dir, save }) 
     const networkStart = diag?.networkErrors.length || 0;
     r.step = phase + " · " + c.label;
     save();
+    if (handles[c.site])
+      return mobileStep(
+        handles[c.site],
+        c,
+        r,
+        dir,
+        r.id + "-" + serial++ + ".png",
+      );
     const res = { label: c.label, ok: true };
     if (!r.demo && r.goal) {
       if (!runtime.data || runtime.lastCase !== c.caseName) {

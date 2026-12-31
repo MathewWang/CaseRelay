@@ -13,7 +13,9 @@ async function register(user, name, b) {
     name,
     project: short(b.project),
     repo: short(b.repo),
-    sites: b.sites.filter((s) => ["admin", "web"].includes(s)),
+    sites: b.sites.filter((s) =>
+      ["admin", "web", "ios", "android"].includes(s),
+    ),
     ...(b.projectId ? { projectId: short(b.projectId) } : {}),
     digest: hash(token),
     seen: 0,

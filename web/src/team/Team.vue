@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import MobilePrompt from "./MobilePrompt.vue";
+import { mobileSites, platformName, promptDevice, isMobile } from "./mobile";
 import { confirmAction } from "../shared/confirmation";
 import { nextTick, computed, ref, onMounted, onUnmounted, watch } from "vue";
 import {
@@ -424,9 +426,11 @@ async function restored(d: Device, id?: string) {
 }
 async function bind() {
   const p = local.value!;
-  const keys = (["web", "admin"] as const).filter((k) => p.env[k]);
-  if (!keys.length)
-    throw Error("请在本机项目设置中保存网站地址并重新打开设备页");
+  const keys = [
+    ...(["web", "admin"] as const).filter((k) => p.env[k]),
+    ...mobileSites.filter((k) => p.mobile?.[k]),
+  ];
+  if (!keys.length) throw Error("请先在项目设置中配置网站或 App");
   const existing = attached.value;
   if (existing && !mine.value.some((d) => d.id === existing))
     throw Error("本机已关联其他账号，请先断开原连接");
@@ -641,7 +645,9 @@ async function create() {
     : prDataPlan.value.trim();
   if (regression.value && custom.value && !instructions)
     throw Error("请填写测试数据构造说明");
-  if (!sites.value.length) throw Error("请至少选择一个站点");
+  if (instructions && sites.value.some(isMobile))
+    throw Error("App 暂支持只读回归，请单独运行自建数据任务");
+  if (!sites.value.length) throw Error("请至少选择一个测试平台");
   if (!regression.value && chosen.value.length) {
     const numbers = [...chosen.value].sort((a, b) => b - a);
     const data = {
@@ -818,6 +824,7 @@ async function readPR() {
 }
 </script>
 <template>
+  <MobilePrompt v-if="promptDevice" />
   <CaseLibrary
     v-if="libraryId"
     :id="libraryId"
@@ -1051,7 +1058,8 @@ npm start</pre>
                 </template>
                 <template v-else-if="onboarding">
                   <p v-if="creating">
-                    填写项目名称，配置测试站点并确认关联后，将自动切换到新项目。
+                    填写项目名称，配置网站或 App
+                    并确认关联后，将自动切换到新项目。
                   </p>
                   <form v-if="creating" @submit.prevent="run(addProject)">
                     <label
@@ -1093,7 +1101,12 @@ npm start</pre>
                     />
                     <template
                       v-if="
-                        !linked && canBind && (local.env.web || local.env.admin)
+                        !linked &&
+                        canBind &&
+                        (local.env.web ||
+                          local.env.admin ||
+                          local.mobile?.ios ||
+                          local.mobile?.android)
                       "
                     >
                       <p>
@@ -1111,7 +1124,12 @@ npm start</pre>
                       <p>
                         <button
                           class="primary"
-                          :disabled="!local.env.web && !local.env.admin"
+                          :disabled="
+                            !local.env.web &&
+                            !local.env.admin &&
+                            !local.mobile?.ios &&
+                            !local.mobile?.android
+                          "
                           @click="run(bind)"
                         >
                           确认关联项目
@@ -1248,10 +1266,14 @@ npm start</pre>
                 <div class="row">
                   <label v-for="s in device?.sites" :key="s"
                     ><input type="checkbox" v-model="sites" :value="s" />{{
-                      s === "admin" ? "运营后台" : "Web"
+                      platformName(s)
                     }}</label
                   >
                 </div>
+                <small v-if="sites.some(isMobile)"
+                  >App
+                  仅做只读回归。生成用例时会打开测试应用，开始执行前只检查已确认用例涉及的设备。</small
+                >
                 <div class="tabs">
                   <button
                     :class="{ on: !regression }"
@@ -1451,6 +1473,11 @@ npm start</pre>
                     查看最新执行 · {{ stamp(newer.created) }} ·
                     {{ state(newer, labels) }}
                   </button>
+                  <small v-for="m in current.report?.mobile" :key="m.site"
+                    >{{ platformName(m.site) }} ·
+                    {{ m.kind === "device" ? "真机" : "模拟器" }} ·
+                    {{ m.app }}</small
+                  >
                   <div
                     v-if="ongoing.includes(current.status)"
                     class="hint liveProgress"

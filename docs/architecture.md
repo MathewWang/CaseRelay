@@ -14,6 +14,7 @@ flowchart LR
   Queue --> Runner[用例执行器]
   Runner --> Rules
   Runner --> Chrome[Playwright / Chrome]
+  Runner --> Mobile[Agent Device / iOS 与 Android]
   API --> Sessions[项目会话]
   Sessions --> Chrome
   Sessions --> Vault[加密快照与系统钥匙串]

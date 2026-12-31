@@ -1,3 +1,4 @@
+import { mobileConfig } from "../mobile/devices.js";
 import { freshProject } from "../storage/projects.js";
 import { assert, short } from "../domain/validation.js";
 import { config, selectAgent } from "../agents/config.js";
@@ -43,6 +44,9 @@ export function validateSettings(store, state, port, d) {
       ? state.name
       : projectName(store, d.setupName, state.id);
   let env = { web: short(d.web), admin: short(d.admin), repo: short(d.repo) };
+  const mobile = mobileConfig(d.mobile ?? state.mobile);
+  for (const site of ["ios", "android"])
+    if (mobile[site]) env[site] = mobile[site].app;
   env.repo = env.repo
     .replace(/^https:\/\/github\.com\//i, "")
     .replace(/\/$/, "")
@@ -53,7 +57,12 @@ export function validateSettings(store, state, port, d) {
     !env.repo || /^[\w.-]+\/[\w.-]+$/.test(env.repo),
     "仓库格式为 owner/repo",
   );
-  return { name: nextName, env, agent };
+  return {
+    name: nextName,
+    env,
+    agent,
+    ...(Object.keys(mobile).length || state.mobile ? { mobile } : {}),
+  };
 }
 function changeAgent(state, next) {
   const previous = state.agent.kind || "codex";
@@ -88,6 +97,7 @@ export const projectRoutes = {
   "/settings"({ store, state, sessions, port }, d) {
     const {
       name: nextName,
+      mobile,
       env,
       agent,
     } = validateSettings(store, state, port, d);
@@ -97,6 +107,12 @@ export const projectRoutes = {
       state.routes = {};
     state.name = nextName;
     changeAgent(state, agent);
+    if (mobile) {
+      state.mobile = mobile;
+      // Preserve the canonical platform order used by the Runner binding.
+      delete state.env.ios;
+      delete state.env.android;
+    }
     Object.assign(state.env, env);
   },
 };

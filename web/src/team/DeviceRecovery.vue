@@ -7,6 +7,8 @@ type Saved = {
   id: string;
   name: string;
   web: string;
+  ios?: string;
+  android?: string;
   admin: string;
   repo: string;
   kind: string;
@@ -111,11 +113,11 @@ async function perform(confirm = false) {
             ? "将以下配置保存到 AWS，仅本人可恢复。更换电脑前请关闭本机 Runner，保留设备关联。"
             : "确认后原设备连接会失效。请先关闭原 Runner 两分钟，并在全新的 Runner 上恢复。恢复后重新登录站点，重新确认用例。"
         }}
-        不含登录会话、密钥和本地文件，恢复后默认关闭截图共享。
+        备份只保存配置，不包含设备标识、登录会话、密钥和本地文件。恢复后需重新选择手机，默认关闭截图共享。
       </p>
       <p v-for="p in draft.projects" :key="p.id">
         <b>{{ p.name }}</b> · {{ p.kind }} · {{ p.repo }}<br />{{
-          [p.web, p.admin].filter(Boolean).join(" · ")
+          [p.web, p.admin, p.ios, p.android].filter(Boolean).join(" · ")
         }}
       </p>
       <button :disabled="busy" @click="draft = undefined">取消</button>

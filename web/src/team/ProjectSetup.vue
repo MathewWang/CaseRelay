@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import MobileTarget from "./MobileTarget.vue";
+import { mobileSites, platformName, type Targets } from "./mobile";
 import { ref, computed, watchEffect, onUnmounted } from "vue";
 import { Globe, PanelsTopLeft, Settings2, ExternalLink } from "lucide-vue-next";
 import { local, localCall, attached, type Project } from "./client";
@@ -26,7 +28,12 @@ async function probe() {
 const labels = { web: "Web", admin: "运营后台" } as const;
 type Site = keyof typeof labels;
 const sites: Site[] = ["web", "admin"];
-const editing = ref(!p.env.web && !p.env.admin),
+const copyTargets = () =>
+  JSON.parse(JSON.stringify(local.value?.mobile || {})) as Targets;
+const mobile = ref<Targets>(copyTargets());
+const editing = ref(
+    !p.env.web && !p.env.admin && !mobileSites.some((s) => p.mobile?.[s]),
+  ),
   name = ref(p.name === "默认项目" ? "" : p.name),
   env = ref({ ...p.env });
 const error = ref(""),
@@ -132,6 +139,7 @@ function reset() {
   kind.value = local.value!.agentKind || "codex";
   status.value = "";
   env.value = { ...local.value!.env };
+  mobile.value = copyTargets();
   error.value = message.value = "";
   confirmed.value = false;
   editing.value = false;
@@ -150,14 +158,22 @@ async function perform(
       return;
     }
     if (action === "save") {
-      if (!env.value.web.trim() && !env.value.admin.trim())
-        throw Error("请至少填写一个测试地址");
+      if (
+        !env.value.web.trim() &&
+        !env.value.admin.trim() &&
+        !mobileSites.some((s) => mobile.value[s])
+      )
+        throw Error("请至少配置一个网站或 App");
+      for (const s of mobileSites)
+        if (mobile.value[s] && (!mobile.value[s]?.id || !mobile.value[s]?.app))
+          throw Error("请选择 " + platformName(s) + " 测试设备和应用");
       if (changed.value.length && !confirmed.value)
         throw Error("请确认站点地址变更");
       let next = await localCall<Project>("team/setup", {
         ...identity,
         name: name.value.trim() || local.value!.name,
         ...env.value,
+        ...(p.mobile ? { mobile: mobile.value } : {}),
         ...(p.agentKind ? { kind: kind.value } : {}),
       });
       for (const k of sites) {
@@ -233,7 +249,7 @@ async function perform(
         >
       </template>
       <small v-else>更新本机 Runner 后可切换 Agent。</small>
-      <p>请至少保留一个有权测试的站点。</p>
+      <p>测试平台可多选，纯 App 项目可留空网站地址。</p>
       <div v-for="k in sites" :key="k" class="siteField">
         <label
           >{{ labels[k]
@@ -280,6 +296,16 @@ async function perform(
           />
         </details>
       </div>
+      <template v-if="p.mobile">
+        <MobileTarget
+          v-for="k in mobileSites"
+          :key="k"
+          v-model="mobile[k]"
+          :site="k"
+          :project-id="p.id"
+        />
+      </template>
+      <small v-else>请更新本机 Runner 后配置手机测试。</small>
       <label
         >GitHub 仓库 · 可选<input
           id="repo"
@@ -298,7 +324,7 @@ async function perform(
         <button class="primary" :disabled="!!changed.length && !confirmed">
           {{ linked ? "保存修改" : "保存并继续" }}</button><button
           type="button"
-          v-if="configured.length"
+          v-if="configured.length || mobileSites.some((s) => p.mobile?.[s])"
           @click="reset"
         >
           取消
@@ -318,6 +344,15 @@ async function perform(
           <Settings2 :size="15" />修改项目配置
         </button>
       </div>
+      <template v-for="k in mobileSites" :key="k">
+        <div v-if="local?.mobile?.[k]" class="site">
+          <b
+            >{{ platformName(k) }} ·
+            {{ local.mobile[k]?.kind === "device" ? "真机" : "模拟器" }}</b
+          >
+          <p>{{ local.mobile[k]?.name }} · {{ local.mobile[k]?.app }}</p>
+        </div>
+      </template>
       <p v-if="local?.agentKind">
         本机 Agent ·
         {{
@@ -421,11 +456,7 @@ async function perform(
           />
           <div class="row">
             <button class="primary">保存账号</button>
-            <button
-              v-if="presetFor(k)"
-              type="button"
-              @click="clearAccount(k)"
-            >
+            <button v-if="presetFor(k)" type="button" @click="clearAccount(k)">
               清空账号
             </button>
           </div>

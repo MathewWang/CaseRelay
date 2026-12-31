@@ -1,3 +1,4 @@
+import { prepareMobile, type Targets, type MobileRequest } from "./mobile";
 export type AccountPreset = {
   id: string;
   site: "web" | "admin";
@@ -8,6 +9,7 @@ export type AccountPreset = {
   savedAt: number;
 };
 export type Project = {
+  mobile?: Targets;
   canSwitchAgent?: boolean;
   agentKind?: "codex" | "antigravity";
   id: string;
@@ -121,6 +123,7 @@ export type Task = {
   progress?: string;
   sites: string[];
   report?: {
+    mobile?: { site: string; kind: string; app: string }[];
     summary?: string;
     analysis?: string;
     error?: string;
@@ -252,6 +255,22 @@ export async function team<T>(action: string, fields: object = {}): Promise<T> {
   }
   const data = await r.json();
   if (!r.ok) throw Error(data.error || "工作区请求失败");
+  if (
+    data.mobileCheck &&
+    ["start", "startRoutine", "runCases"].includes(action)
+  ) {
+    const check: MobileRequest = data.mobileCheck;
+    if ("mobileTicket" in fields) throw Error("用例已变化，请重新开始");
+    const mobileTicket = await prepareMobile((choices) =>
+      localCall("team/mobile", { ...check, action: "check", choices }),
+    );
+    return team<T>(action, {
+      ...fields,
+      mobileTicket,
+      mobileSource: check.source,
+      mobileVersion: check.version,
+    });
+  }
   return data;
 }
 export async function wake() {

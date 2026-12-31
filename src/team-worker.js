@@ -1,3 +1,6 @@
+import { devices } from "./mobile/devices.js";
+import { preflights } from "./mobile/preflight.js";
+import { appSites, mobileSites } from "./domain/validation.js";
 import { teamCache } from "./storage/team-cache.js";
 import { prepareProjects } from "./domain/restore-projects.js";
 import { planContext, restorePlan } from "./domain/cloud-plan.js";
@@ -46,7 +49,7 @@ export function attachWorker(
       config: config(p),
       project: p.name,
       repo: p.env.repo,
-      sites: ["web", "admin"].filter((k) => p.env[k]),
+      sites: ["web", "admin", ...mobileSites].filter((k) => p.env[k]),
     };
   }
   function persist(b) {
@@ -116,6 +119,7 @@ export function attachWorker(
       agentKind: project.agent.kind || "codex",
       canSwitchAgent: true,
       env: { web: env.web, admin: env.admin, repo: env.repo },
+      mobile: project.mobile || {},
       sessions: forProject(project).sessionInfo(),
       expired: forProject(project)
         .list()
@@ -168,6 +172,25 @@ export function attachWorker(
     await configure(binding, binding.projects, req.body.limit);
     return { limit: slots.limit };
   });
+  const mobileChecks = preflights();
+  app.post("/team/mobile", async (req) => {
+    const project = selected(req);
+    const { action, site, id, kind, device } = req.body;
+    assert(project, "未找到本机项目");
+    const linked = binding?.projects.some((p) => p.projectId === project.id);
+    if (linked) assert(device === binding.device, "请在关联的电脑上操作");
+    if (action === "check") {
+      assert(linked, "请在关联的电脑上检查设备");
+      return mobileChecks.check(project, req.body);
+    }
+    assert(mobileSites.includes(site));
+    if (action === "list") return devices.discovery(site);
+    assert(action === "apps");
+    return devices.withDevices(
+      { [site]: { id, kind } },
+      async (handles) => handles[site].apps,
+    );
+  });
   app.post("/team/setup", async (req) => {
     const project = selected(req);
     assert(project, "项目不存在");
@@ -187,8 +210,15 @@ export function attachWorker(
     assert(
       typeof web === "string" &&
         typeof admin === "string" &&
-        (web.trim() || admin.trim()),
-      "请填写至少一个测试地址",
+        (web.trim() ||
+          admin.trim() ||
+          mobileSites.some(
+            (k) =>
+              (agentOnly
+                ? project.mobile
+                : (req.body.mobile ?? project.mobile))?.[k],
+          )),
+      "请配置至少一个网站或 App",
     );
     assert(
       !project.runs.some((r) => !r.end || r.analyzing),
@@ -209,7 +239,15 @@ export function attachWorker(
     // A connection probe can take seconds. Use only the current local settings.
     const fields = agentOnly
       ? { projectId: project.id, kind, agentOnly: true }
-      : { projectId: project.id, setupName: name, web, admin, repo, kind };
+      : {
+          projectId: project.id,
+          setupName: name,
+          web,
+          admin,
+          repo,
+          kind,
+          mobile: req.body.mobile,
+        };
     const previous = binding?.projects;
     const linked = previous?.find((p) => p.projectId === project.id);
     if (linked) {
@@ -217,7 +255,7 @@ export function attachWorker(
       assert(!inFlight.has(project.id), "项目正在处理任务，请稍后修改");
       const next = validateSettings(store, project, new URL(base).port, fields);
       const updated = link(
-        { ...project, ...next, env: { ...project.env, ...next.env } },
+        { ...project, ...next, env: next.env },
         linked.images,
       );
       // Confirm cloud metadata before changing local settings or clearing any sessions.
@@ -286,13 +324,15 @@ export function attachWorker(
       projects: binding.projects.map((linked) => {
         const p = store.projects.find((p) => p.id === linked.projectId);
         assert(p && config(p) === linked.config, "请先更新设备项目配置");
-        const { web, admin, repo } = p.env;
+        const { web, admin, repo, ios, android } = p.env;
         return {
           id: p.id,
           name: p.name,
           kind: p.agent.kind || "codex",
           web,
           admin,
+          ...(ios ? { ios } : {}),
+          ...(android ? { android } : {}),
           repo,
         };
       }),
@@ -325,7 +365,11 @@ export function attachWorker(
     assert(req.headers.origin === origin);
     const { projectId, device, token, images } = req.body;
     const p = store.projects.find((x) => x.id === projectId);
-    assert(p && (p.env.admin || p.env.web) && /^[a-f0-9-]{36}$/.test(device));
+    assert(
+      p &&
+        (p.env.admin || p.env.web || p.env.ios || p.env.android) &&
+        /^[a-f0-9-]{36}$/.test(device),
+    );
     if (binding) {
       assert(
         binding.device === device,
@@ -427,6 +471,7 @@ export function attachWorker(
         action: "poll",
         multi: true,
         cloudPlans: true,
+        mobile: true,
         dataPolicy: 1,
         separateStart: true,
         scenarios: true,
@@ -718,6 +763,10 @@ export function attachWorker(
           proposal.dataPlan = task.dataPlan || "";
           if (task.presetId) proposal.presetId = task.presetId;
           // Attach the cloud ID before persisting. Recovery can never create a second run.
+          const required = appSites(proposal.steps);
+          const targets = required.length
+            ? mobileChecks.consume(task, required)
+            : undefined;
           routes["/run"](
             {
               state,
@@ -729,6 +778,10 @@ export function attachWorker(
             proposal,
           );
           run = state.runs[0];
+          if (targets) {
+            run.mobile = targets;
+            run.mobileEvidence = !!project.images;
+          }
           run.teamId = id;
           run.approval = "本人确认";
           save();
@@ -737,7 +790,10 @@ export function attachWorker(
           return;
         }
       }
-      await update("running", "等待 Chrome 执行");
+      await update(
+        "running",
+        run.mobile ? "等待移动设备执行" : "等待 Chrome 执行",
+      );
       if (task.cloudPlan || !task.routineId) fs.rmSync(file, { force: true });
     }
     if (!run) {
@@ -764,6 +820,7 @@ export function attachWorker(
     const groups = caseReport(run);
     const report = {
       summary: run.summary,
+      mobile: run.mobileReport,
       analysis: run.analysis,
       error: run.error,
       pending: run.pending,

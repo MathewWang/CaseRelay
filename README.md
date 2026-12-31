@@ -2,7 +2,7 @@
 
 [English](README.en.md) · [更新日志](CHANGELOG.md) · [Apache 2.0](LICENSE)
 
-CaseRelay 是在本机运行的 AI 浏览器测试工具。选中 GitHub PR 或描述测试目标，审阅生成的方案，在 Chrome 中执行并查看每个用例的截图和重试记录。支持 Web 和运营后台，可独立使用或接入 [AWS 团队工作区](docs/aws.md)。
+CaseRelay 在本机执行 AI 生成的测试用例。选中 GitHub PR 或描述测试目标，审阅并编辑用例，确认后手动开始测试。Web 和运营后台可以独立使用或接入 [AWS 团队工作区](docs/aws.md)。团队工作区还支持通过 [Agent Device 测试 iOS 和 Android 应用](docs/mobile.md)。
 
 ## 五分钟试跑
 

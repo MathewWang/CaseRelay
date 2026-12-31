@@ -1,3 +1,4 @@
+import { appSites } from "../src/domain/validation.js";
 import { definition, saveDefinition } from "./case-set.mjs";
 import { PutItemCommand } from "@aws-sdk/client-dynamodb";
 import { db, record } from "./store.mjs";
@@ -297,6 +298,29 @@ async function start(user, name, b) {
     progress: "已开始测试，等待执行设备",
     updated: Date.now(),
   };
+  // Use only confirmed steps, including edits to a fixed suite. No queue
+  // entry or status change while the owner is choosing a device.
+  const sites = appSites(next.planInputs);
+  if (sites.length) {
+    if (!b.mobileTicket)
+      return {
+        mobileCheck: {
+          sites,
+          device: task.device,
+          projectId: task.projectId,
+          source: task.id,
+          version: next.suiteVersion,
+        },
+      };
+    check(
+      b.mobileVersion === next.suiteVersion &&
+        b.mobileSource === task.id &&
+        typeof b.mobileTicket === "string" &&
+        /^[a-f0-9-]{36}$/.test(b.mobileTicket),
+      "用例已变化，请重新开始",
+    );
+    next.mobileTicket = b.mobileTicket;
+  } else delete next.mobileTicket;
   await put(
     "tasks",
     id,

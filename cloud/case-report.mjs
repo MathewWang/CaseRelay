@@ -14,7 +14,16 @@ const labels = {
   idle: "未执行",
 };
 const status = (s) => labels[s] || "未完成";
-const site = (s) => (s === "admin" ? "运营后台" : s === "web" ? "Web" : "站点");
+const site = (s) =>
+  s === "admin"
+    ? "运营后台"
+    : s === "web"
+      ? "Web"
+      : s === "ios"
+        ? "iOS"
+        : s === "android"
+          ? "Android"
+          : "站点";
 const actions = {
   open: "打开站点",
   menu: "进入菜单",

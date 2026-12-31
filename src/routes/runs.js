@@ -113,7 +113,10 @@ export const runRoutes = {
       );
       plan = validateRun(
         d.steps,
-        Object.keys(addresses({ env, demo }, base)),
+        [
+          ...Object.keys(addresses({ env, demo }, base)),
+          ...(!demo ? ["ios", "android"].filter((k) => env[k]) : []),
+        ],
         d,
       );
     } else {
@@ -147,6 +150,7 @@ export const runRoutes = {
     state.runs.unshift({
       id: now,
       ...retest,
+      ...(retest && d.mobile ? { mobile: d.mobile } : {}),
       blind: d.blind === true,
       ...(d.goal
         ? {
@@ -186,7 +190,8 @@ export const runRoutes = {
                   .filter(
                     (k) =>
                       env[k] &&
-                      k !== (d.presetId ? presets?.get(d.presetId)?.site : null),
+                      k !==
+                        (d.presetId ? presets?.get(d.presetId)?.site : null),
                   ),
             accountNames: demo
               ? []

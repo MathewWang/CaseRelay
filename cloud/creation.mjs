@@ -94,9 +94,7 @@ async function savePin(user, name, b) {
     const now = Date.now();
     const suiteId = now + "-" + randomUUID();
     const blind =
-      source.planContext?.blind ??
-      source.report?.blind ??
-      !!item.readOnlyBlind;
+      source.planContext?.blind ?? source.report?.blind ?? !!item.readOnlyBlind;
     const context = source.savedContext || source.planContext;
     const suiteTask = {
       id: suiteId,
@@ -219,6 +217,10 @@ async function createTask(user, name, b) {
   if (trigger)
     check(sites.length === routine.sites.length, "站点已变更，请编辑固定任务");
   const dataPlan = String(b.dataPlan ?? "").trim();
+  check(
+    !dataPlan || !sites.some((k) => k === "ios" || k === "android"),
+    "App 仅支持只读回归，请单独运行自建数据任务",
+  );
   check(dataPlan.length <= 1000, "测试数据构造说明最多 1000 字");
   if (save) {
     const title = short(b.title),

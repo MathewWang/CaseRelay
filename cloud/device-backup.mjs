@@ -41,6 +41,18 @@ export function projectBackup(device, items) {
       }
       copy[site] = address;
     }
+    for (const site of ["ios", "android"]) {
+      check(p.sites.includes(site) === !!entry[site], "App 配置已变更");
+      if (entry[site]) {
+        check(
+          typeof entry[site] === "string" &&
+            entry[site].length <= 180 &&
+            /^[A-Za-z][\w-]*(?:\.[\w-]+)+$/.test(entry[site]),
+          "App 标识无效",
+        );
+        copy[site] = entry[site];
+      }
+    }
     return copy;
   });
 }

@@ -5,19 +5,26 @@ export const short = (s) =>
   String(s || "")
     .trim()
     .slice(0, 160);
+export const mobileSites = ["ios", "android"];
+export const platforms = ["admin", "web", ...mobileSites];
+export function appSites(steps) {
+  return mobileSites.filter((k) => steps?.some((s) => s.site === k));
+}
 export function selectedEnv(env, sites) {
   if (!sites) return env;
   assert(
     Array.isArray(sites) &&
       sites.length &&
-      sites.every((k) => ["admin", "web"].includes(k) && env[k]),
+      sites.every((k) => platforms.includes(k) && env[k]),
     "请选择有效的测试站点",
   );
-  return {
+  const selected = {
     ...env,
     admin: sites.includes("admin") ? env.admin : "",
     web: sites.includes("web") ? env.web : "",
   };
+  for (const k of mobileSites) if (!sites.includes(k)) delete selected[k];
+  return selected;
 }
 export function addresses(r, base) {
   return r.demo

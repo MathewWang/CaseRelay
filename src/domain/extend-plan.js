@@ -1,7 +1,7 @@
 import { scriptPlan } from "./script-plan.js";
 import { scriptRecipe, editField } from "./script-recipe.js";
 import { validateBlind } from "./blind.js";
-import { maxSteps } from "./plan.js";
+import { maxSteps, mobileNavigation } from "./plan.js";
 import { groupCases } from "./cases.js";
 import { checkDataPlan, protect, readAction } from "./test-data.js";
 export async function extendPlan(base, task, plan) {
@@ -49,7 +49,10 @@ export async function extendPlan(base, task, plan) {
         part.every(
           (s) =>
             ["open", "menu", "see", "absent", "reload"].includes(s.action) ||
-            (s.action === "click" && readAction.test(s.target)),
+            (s.action === "click" && readAction.test(s.target)) ||
+            (["ios", "android"].includes(s.site) &&
+              (s.action === "scroll" ||
+                (s.action === "click" && mobileNavigation.test(s.target)))),
         ),
         "需要额外授权或专用测试数据，请人工验证",
       );

@@ -1,4 +1,5 @@
 import { validateSettings } from "../routes/projects.js";
+import { appId } from "../mobile/devices.js";
 import { freshProject } from "../storage/projects.js";
 import { assert } from "./validation.js";
 
@@ -10,6 +11,8 @@ export function prepareProjects(store, items, port) {
       !old.runs.length &&
       !old.env.admin &&
       !old.env.web &&
+      !old.env.ios &&
+      !old.env.android &&
       !old.env.repo &&
       !old.agentProfiles &&
       old.name === "默认项目" &&
@@ -25,7 +28,8 @@ export function prepareProjects(store, items, port) {
   const projects = [];
   for (const item of items) {
     assert(
-      /^(default|[a-f0-9-]{36})$/.test(item.id) && (item.admin || item.web),
+      /^(default|[a-f0-9-]{36})$/.test(item.id) &&
+        (item.admin || item.web || item.ios || item.android),
     );
     const p = freshProject(item.id, item.name);
     const settings = validateSettings({ projects }, p, port, {
@@ -35,6 +39,22 @@ export function prepareProjects(store, items, port) {
       repo: item.repo,
       kind: item.kind,
     });
+    for (const site of ["ios", "android"])
+      if (item[site]) {
+        assert(
+          typeof item[site] === "string" &&
+            item[site].length <= 180 &&
+            appId.test(item[site]),
+        );
+        settings.env[site] = item[site];
+        settings.mobile ??= {};
+        settings.mobile[site] = {
+          app: item[site],
+          id: "",
+          name: "请重新选择本机设备",
+          kind: "device",
+        };
+      }
     projects.push({ ...p, ...settings });
   }
   return projects;
