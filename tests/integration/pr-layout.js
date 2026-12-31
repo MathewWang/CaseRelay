@@ -274,6 +274,7 @@ try {
   );
   await page.getByText(blocked.title, { exact: true }).click();
   await page.getByText(/方案未通过步骤校验/).waitFor();
+  await page.getByRole("button", { name: "任务信息", exact: true }).click();
   await page.getByText("转为固定任务", { exact: true }).click();
   await page.getByText(/已固定 · PR #42 回归/).waitFor();
   assert.equal(

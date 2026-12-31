@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from "vue";
+import { ref, computed, watch } from "vue";
 import { team, type Task } from "./client";
 import { stamp } from "../workspace";
 type Report = NonNullable<Task["report"]>;
@@ -25,25 +25,42 @@ const shots = computed(() =>
     );
   }),
 );
-async function load(event: Event) {
-  if (!(event.target as HTMLDetailsElement).open || !item.value?.childId)
-    return;
-  error.value = "";
-  try {
-    history.value = await team<Task[]>("caseHistory", {
-      id: props.task.id,
-      index: props.index,
-    });
-  } catch (e) {
-    error.value = (e as Error).message;
-  }
-}
+watch(
+  () => [item.value?.childId, item.value?.result].join(":"),
+  async (_, __, onCleanup) => {
+    if (!item.value?.childId) return;
+    let valid = true;
+    onCleanup(() => (valid = false));
+    error.value = "";
+    try {
+      const data = await team<Task[]>("caseHistory", {
+        id: props.task.id,
+        index: props.index,
+      });
+      if (valid) history.value = data;
+    } catch (e) {
+      if (valid) error.value = (e as Error).message;
+    }
+  },
+  { immediate: true },
+);
 </script>
 <template>
-  <details @toggle="load">
-    <summary>查看记录</summary>
-    <p v-if="item?.expected">预期 · {{ item.expected }}</p>
-    <p v-if="item?.needs && !item.original">初始条件 · {{ item.needs }}</p>
+  <div class="record">
+    <p v-if="item?.expected && item.result && !item.original">
+      预期 · {{ item.expected }}
+    </p>
+    <p
+      v-if="
+        item?.needs &&
+        !item.original &&
+        item.result &&
+        !item.active &&
+        !item.childId
+      "
+    >
+      初始条件 · {{ item.needs }}
+    </p>
     <template v-if="c">
       <p>
         首次执行 · {{ labels[c.status] || c.status }}
@@ -65,7 +82,7 @@ async function load(event: Event) {
           </button></template
         >
       </template>
-      <p v-else>旧版记录的步骤和截图请查看下方「原始执行记录」。</p>
+      <p v-else>旧版步骤和截图可在「任务信息」中查看。</p>
     </template>
     <template v-if="item?.childId">
       <p v-if="error">{{ error }}</p>
@@ -83,11 +100,11 @@ async function load(event: Event) {
     <p v-if="item?.manual && item.verifiedAt">
       人工核验 · {{ item.verifiedBy }} · {{ stamp(item.verifiedAt) }}
     </p>
-    <p v-if="item?.note">{{ item.note }}</p>
-  </details>
+    <p v-if="item?.note && !item.active">{{ item.note }}</p>
+  </div>
 </template>
 <style scoped>
-details {
+.record {
   font-size: 13px;
   color: var(--m);
   margin-top: 8px;

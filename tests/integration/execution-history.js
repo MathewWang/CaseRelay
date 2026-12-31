@@ -92,16 +92,20 @@ try {
   await p.locator(".shelf").getByText("执行历史").click();
   await p.locator("dialog .historyRow").last().click();
   const drawer = p.locator(".drawer");
+  await drawer.locator(".caseHead").first().waitFor();
+  assert.equal(await drawer.locator(".contents,details").count(), 0);
+  await drawer.locator(".caseHead").filter({ hasText: "角色" }).click();
   await drawer.getByText("缺少数据", { exact: true }).first().waitFor();
   assert.equal(await drawer.locator("article").count(), 4);
   assert.equal(await drawer.getByText("补测通过", { exact: true }).count(), 2);
   await drawer
     .locator("article")
     .filter({ hasText: "打开页面" })
-    .getByText("查看记录")
+    .locator(".caseHead")
     .click();
   await drawer.getByRole("button", { name: /补测 · .*已通过/ }).waitFor();
   await drawer.getByText(/查看最新执行/).click();
+  await drawer.locator(".caseHead").filter({ hasText: "发现页" }).click();
   await drawer.getByText("查看并确认补测用例").click();
   await drawer.getByText("返回原任务").waitFor();
 } finally {

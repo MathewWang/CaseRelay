@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
-import { team, wake, type Task } from "./client";
+import PlanEditor from "./PlanEditor.vue";
+import { team, wake, type Task, type CaseStep } from "./client";
 
 const props = defineProps<{ tasks: Task[]; start: boolean }>();
 const emit = defineEmits<{ done: []; close: [] }>();
+const edits = ref<Record<string, CaseStep[] | undefined>>({});
 const plans = ref<Task[]>([]),
   selected = ref<string[]>([]),
   loading = ref(true),
@@ -36,7 +38,11 @@ async function approve() {
   saving.value = true;
   try {
     for (const id of [...selected.value]) {
-      await team(props.start ? "start" : "confirm", { id });
+      await team(props.start ? "start" : "confirm", {
+        id,
+        inputs: props.start ? undefined : edits.value[id],
+        instruction: plans.value.find((p) => p.id === id)?.instruction,
+      });
       selected.value = selected.value.filter((k) => k !== id);
       plans.value = plans.value.filter((t) => t.id !== id);
     }
@@ -79,7 +85,14 @@ async function approve() {
         <b>#{{ t.pr }} {{ t.report?.changes?.[0]?.title }}</b></label
       >
       <p>{{ t.report?.summary }}</p>
-      <details open>
+      <PlanEditor
+        v-if="!start && t.report?.inputs?.length"
+        v-model="edits[t.id]"
+        :inputs="t.report.inputs"
+        :sites="t.sites"
+        :blind="t.report.blind"
+      />
+      <details v-else open>
         <summary>
           {{ t.report?.steps?.length }} 步 ·
           {{ t.report?.pending?.length || 0 }} 项待补充
@@ -87,17 +100,22 @@ async function approve() {
         <p v-for="(step, i) in t.report?.steps" :key="i">
           {{ i + 1 }}. {{ step }}
         </p>
-        <p v-for="(c, i) in t.report?.pending" :key="'p' + i">
-          {{ c.name }} · 待补充 · {{ c.needs }}
-        </p>
       </details>
+      <p v-for="(c, i) in t.report?.pending" :key="'p' + i">
+        {{ c.name }} · 待补充 · {{ c.needs }}
+      </p>
     </div>
   </div>
   <footer class="row">
     <button :disabled="saving" @click="emit('close')">返回批次</button
     ><button
       class="primary"
-      :disabled="loading || saving || !selected.length"
+      :disabled="
+        loading ||
+        saving ||
+        !selected.length ||
+        selected.some((id) => edits[id]?.length === 0)
+      "
       @click="approve"
     >
       {{ start ? "开始测试" : "确认用例" }}（{{ selected.length }}）

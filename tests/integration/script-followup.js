@@ -54,6 +54,7 @@ try {
   });
   await p.goto(origin);
   await p.getByText(task.title, { exact: true }).click();
+  await p.locator(".caseHead").filter({ hasText: title }).click();
   await p.getByText("人工核验", { exact: true }).click();
   const pass = p.getByText("记录为通过");
   assert.ok(await pass.isDisabled());

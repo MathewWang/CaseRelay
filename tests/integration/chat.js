@@ -69,6 +69,7 @@ try {
   await chat.getByText("原用例未执行").waitFor();
   assert.equal(sent[0].action, "ask");
   await chat.getByTitle("关闭对话").click();
+  await p.locator(".caseHead").click();
   await p.getByText("与 Agent 沟通").click();
   await chat.locator("textarea").fill("页面正常加载就行");
   await p.setViewportSize({ width: 375, height: 700 });

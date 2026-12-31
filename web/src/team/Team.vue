@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nextTick, computed, ref, onMounted, onUnmounted, watch } from "vue";
 import {
+  Info,
   MessageSquare,
   Layers,
   Pin,
@@ -79,6 +80,7 @@ const {
   reset,
   windowForQuery,
 } = usePullDays();
+const info = ref(false);
 const edited = ref<CaseStep[]>();
 const startingBatch = ref(false);
 const startable = computed(() =>
@@ -665,6 +667,7 @@ async function resolvePending(action: string, index: number, note: string) {
   await show(t);
 }
 async function show(t: Task) {
+  info.value = false;
   edited.value = undefined;
   chatting.value = false;
   current.value = t;
@@ -856,10 +859,20 @@ async function readPR() {
             </h2>
             <button
               v-if="drawer === 'detail'"
-              style="margin-left: auto; margin-right: 12px; color: var(--p)"
+              class="ghost agentLink"
               @click="chatting ? (chatting = false) : openChat()"
             >
               <MessageSquare :size="15" /> Agent 对话
+            </button>
+            <button
+              v-if="drawer === 'detail'"
+              class="ghost infoLink"
+              :aria-pressed="info"
+              :aria-label="info ? '返回用例' : '任务信息'"
+              :title="info ? '返回用例' : '任务信息'"
+              @click="info = !info"
+            >
+              <Info :size="17" /><span v-if="info">返回用例</span>
             </button>
             <button class="ghost" aria-label="关闭窗口" @click="drawer = ''">
               <X :size="18" />
@@ -1275,195 +1288,194 @@ npm start</pre>
               </template>
               <template v-else-if="current"
                 ><h2>{{ current.title }}</h2>
-                <p>
-                  {{
-                    current.parentId
-                      ? "补测"
-                      : newer
-                        ? "历史执行"
-                        : result
-                          ? "本次记录"
-                          : "任务创建"
-                  }}
-                  · {{ stamp(current.created) }} · {{ current.name }} ·
-                  {{ state(current, labels) }}
-                </p>
-                <button v-if="newer" @click="run(() => show(newer!))">
-                  查看最新执行 · {{ stamp(newer.created) }} ·
-                  {{ state(newer, labels) }}
-                </button>
-                <div
-                  class="pin-task"
-                  v-if="
-                    current.owner === board.user &&
-                    !current.parentId &&
-                    !current.routineId
-                  "
-                >
-                  <template v-if="pinned">
-                    <span
-                      ><Check :size="15" /> 已固定 · {{ pinned.title }}</span
-                    >
-                    <button @click="manageRoutines()">管理固定任务</button>
-                  </template>
-                  <template v-else>
-                    <button
-                      @click="run(() => pinTask(current!))"
-                      :disabled="busy"
-                    >
-                      <Pin :size="15" />转为固定任务
-                    </button>
-                    <small>保存到「我的固定任务」，不会立即执行。</small>
-                  </template>
+                <div class="runTime">
+                  {{ stamp(current.created) }} · {{ state(current, labels) }}
+                  <span v-if="info"> · {{ current.name }}</span>
                 </div>
-                <div class="hint">
-                  {{ progressText(current) }}
-                </div>
-                <button
-                  v-if="
-                    current.actionHint === '待重新登录' &&
-                    device &&
-                    current.owner === board.user
-                  "
-                  @click="run(openSettings)"
-                >
-                  打开项目设置并重新登录
-                </button>
-                <button
-                  v-if="current.actionHint === 'Agent 执行异常'"
-                  @click="drawer = 'bind'"
-                >
-                  检查执行设备
-                </button>
-                <details :key="current.id + 'goal'" :open="!result">
-                  <summary>测试目标与方案说明</summary>
-                  <p v-if="current.sourceId">复用原用例 · 保留原测试范围</p>
-                  <p v-else-if="current.refresh">
-                    手动刷新用例 · 确认新版后更新固定任务
-                  </p>
-                  <p>{{ current.goal }}</p>
-                  <p v-if="current.instruction">
-                    追加要求 · {{ current.instruction }}
-                  </p>
-                  <details
-                    v-for="(s, index) in current.scenarios"
-                    :key="index"
+                <div v-show="!info">
+                  <button v-if="newer" @click="run(() => show(newer!))">
+                    查看最新执行 · {{ stamp(newer.created) }} ·
+                    {{ state(newer, labels) }}
+                  </button>
+                  <div
+                    v-if="
+                      !current.report?.cases?.length &&
+                      ((!current.report?.inputs?.length &&
+                        !current.planInputs?.length) ||
+                        current.status === 'blocked')
+                    "
                     class="hint"
                   >
-                    <summary>
-                      补充场景 · {{ s.priority }} · {{ s.title }}
-                    </summary>
-                    <p>反馈 · {{ s.symptom }}</p>
-                    <p>前置 · {{ s.precondition }}</p>
-                    <p>路径 · {{ s.steps }}</p>
-                    <p>预期 · {{ s.expected }}</p>
-                  </details>
-                  <div class="hint" v-if="current.dataPlan">
-                    <b>仅操作本次自建数据</b>
-                    <p style="white-space: pre-wrap; overflow-wrap: anywhere">
-                      {{ current.dataPlan }}
-                    </p>
-                    执行时自动替换唯一标识。请核对创建、验证和清理步骤。
+                    {{ progressText(current) }}
                   </div>
-                  <p>{{ current.report?.summary }}</p>
-                  <p v-for="c in current.report?.changes" :key="c.number">
-                    #{{ c.number }} {{ c.title }} · {{ c.sha.slice(0, 8) }} ·
-                    部署版本未核实
-                  </p>
-                </details>
-                <FollowUp
-                  :labels="labels"
-                  :images="images"
-                  @image="(i) => run(() => image(i))"
-                  @chat="openChat"
-                  :key="current.id"
-                  :task="current"
-                  :owner="current.owner === board.user"
-                  @open="(id) => run(() => openRelated(id))"
-                  @resolve="
-                    (action, index, note) =>
-                      run(() => resolvePending(action, index, note))
-                  "
-                />
-                <p v-if="current.status === 'review'" class="hint">
-                  第 1 步 · 确认用例。{{
-                    current.routineId && !current.sourceId
-                      ? "确认后将作为固定任务的执行版本。"
-                      : ""
-                  }}
-                </p>
-                <p v-else-if="current.status === 'confirmed'" class="hint">
-                  第 2 步 · 可随时返回任务详情，点击「开始测试」。
-                </p>
-                <details
-                  v-if="
-                    (current.planInputs || current.legacySteps) &&
-                    current.status !== 'approved'
-                  "
-                >
-                  <summary>查看已确认用例</summary>
-                  <p v-for="(s, i) in current.legacySteps" :key="i">
-                    {{ i + 1 }}. {{ s }}
-                  </p>
-                  <p v-for="(s, i) in current.planInputs" :key="i">
-                    {{ i + 1 }}. {{ s.site }} · {{ s.caseName }} · {{ s.label }}
-                  </p>
-                </details>
-                <h3 v-if="['review', 'confirmed'].includes(current.status)">
-                  可执行步骤（{{
-                    edited?.length ?? current.report?.steps?.length
-                  }}）
-                </h3>
-                <button
-                  v-if="
-                    current.status === 'review' &&
-                    current.owner === board.user &&
-                    current.report?.inputs &&
-                    !current.report.inputs.some((s) => s.action === 'stage')
-                  "
-                  @click="
-                    edited = edited
-                      ? undefined
-                      : current.report.inputs.map((s) => ({ ...s }))
-                  "
-                >
-                  {{ edited ? "撤销编辑" : "编辑用例" }}
-                </button>
-                <PlanEditor
-                  v-if="edited && current.status === 'review'"
-                  v-model="edited"
-                  :sites="current.sites"
-                  :blind="current.report?.blind"
-                />
-                <details
-                  v-else-if="
-                    current.report?.steps?.length ||
-                    current.report?.analysis ||
-                    current.report?.error ||
-                    current.report?.images?.length
-                  "
-                  :key="current.id + 'evidence'"
-                  :open="!result || !current.report?.cases?.length"
-                >
-                  <summary>{{ result ? "原始执行记录" : "查看步骤" }}</summary>
-                  <p v-for="(s, i) in current.report?.steps" :key="i">
-                    {{ i + 1 }}. {{ s }}
-                  </p>
-                  <p v-if="current.report?.analysis">
-                    {{ current.report.analysis }}
-                  </p>
-                  <p v-if="current.report?.error" class="hint err">
-                    {{ current.report.error }}
-                  </p>
-                  <template v-for="i in current.report?.images" :key="i"
-                    ><button v-if="!images[i]" @click="run(() => image(i))">
-                      查看截图 {{ i + 1 }}</button
-                    ><img v-else :src="images[i]" alt="测试步骤截图"
-                  /></template>
-                  <small v-if="current.report?.imageError"
-                    >部分截图未能上传，请在本机查看。</small
+                  <button
+                    v-if="
+                      current.actionHint === '待重新登录' &&
+                      device &&
+                      current.owner === board.user
+                    "
+                    @click="run(openSettings)"
                   >
-                </details>
+                    打开项目设置并重新登录
+                  </button>
+                  <button
+                    v-if="current.actionHint === 'Agent 执行异常'"
+                    @click="drawer = 'bind'"
+                  >
+                    检查执行设备
+                  </button>
+                  <PlanEditor
+                    v-if="
+                      current.status === 'review' &&
+                      current.owner === board.user &&
+                      current.report?.inputs?.length
+                    "
+                    :key="current.id + 'plan'"
+                    :inputs="current.report.inputs"
+                    :sites="current.sites"
+                    :blind="current.report.blind"
+                    v-model="edited"
+                  />
+                  <FollowUp
+                    :labels="labels"
+                    :images="images"
+                    @image="(i) => run(() => image(i))"
+                    @chat="openChat"
+                    :key="current.id"
+                    :task="current"
+                    :owner="current.owner === board.user"
+                    @open="(id) => run(() => openRelated(id))"
+                    @resolve="
+                      (action, index, note) =>
+                        run(() => resolvePending(action, index, note))
+                    "
+                  />
+                  <small
+                    v-if="
+                      current.status === 'review' &&
+                      current.owner === board.user
+                    "
+                    >{{
+                      current.routineId && !current.sourceId
+                        ? "确认后将保存为固定任务的新版用例。"
+                        : ""
+                    }}确认后仍需手动开始测试。</small
+                  >
+                </div>
+                <div v-if="info" :key="current.id + 'info'">
+                  <button class="ghost" @click="info = false">
+                    返回用例列表
+                  </button>
+                  <p v-if="current.finishNote">
+                    结束原因 · {{ current.finishNote }}
+                  </p>
+                  <div
+                    class="pin-task"
+                    v-if="
+                      current.owner === board.user &&
+                      !current.parentId &&
+                      !current.routineId
+                    "
+                  >
+                    <template v-if="pinned">
+                      <span
+                        ><Check :size="15" /> 已固定 · {{ pinned.title }}</span
+                      >
+                      <button @click="manageRoutines()">管理固定任务</button>
+                    </template>
+                    <template v-else>
+                      <button
+                        @click="run(() => pinTask(current!))"
+                        :disabled="busy"
+                      >
+                        <Pin :size="15" />转为固定任务
+                      </button>
+                      <small>保存到「我的固定任务」，不会立即执行。</small>
+                    </template>
+                  </div>
+                  <details :key="current.id + 'goal'" open>
+                    <summary>测试目标与方案说明</summary>
+                    <p v-if="current.sourceId">复用原用例 · 保留原测试范围</p>
+                    <p v-else-if="current.refresh">
+                      手动刷新用例 · 确认新版后更新固定任务
+                    </p>
+                    <p>{{ current.goal }}</p>
+                    <p v-if="current.instruction">
+                      追加要求 · {{ current.instruction }}
+                    </p>
+                    <details
+                      v-for="(s, index) in current.scenarios"
+                      :key="index"
+                      class="hint"
+                    >
+                      <summary>
+                        补充场景 · {{ s.priority }} · {{ s.title }}
+                      </summary>
+                      <p>反馈 · {{ s.symptom }}</p>
+                      <p>前置 · {{ s.precondition }}</p>
+                      <p>路径 · {{ s.steps }}</p>
+                      <p>预期 · {{ s.expected }}</p>
+                    </details>
+                    <div class="hint" v-if="current.dataPlan">
+                      <b>仅操作本次自建数据</b>
+                      <p style="white-space: pre-wrap; overflow-wrap: anywhere">
+                        {{ current.dataPlan }}
+                      </p>
+                      执行时自动替换唯一标识。请核对创建、验证和清理步骤。
+                    </div>
+                    <p>{{ current.report?.summary }}</p>
+                    <p v-for="c in current.report?.changes" :key="c.number">
+                      #{{ c.number }} {{ c.title }} · {{ c.sha.slice(0, 8) }} ·
+                      部署版本未核实
+                    </p>
+                  </details>
+                  <details
+                    v-if="
+                      (current.planInputs || current.legacySteps) &&
+                      current.status !== 'approved'
+                    "
+                  >
+                    <summary>查看已确认用例</summary>
+                    <p v-for="(s, i) in current.legacySteps" :key="i">
+                      {{ i + 1 }}. {{ s }}
+                    </p>
+                    <p v-for="(s, i) in current.planInputs" :key="i">
+                      {{ i + 1 }}. {{ s.site }} · {{ s.caseName }} ·
+                      {{ s.label }}
+                    </p>
+                  </details>
+                  <details
+                    v-if="
+                      current.report?.steps?.length ||
+                      current.report?.analysis ||
+                      current.report?.error ||
+                      current.report?.images?.length
+                    "
+                    :key="current.id + 'evidence'"
+                    :open="!result || !current.report?.cases?.length"
+                  >
+                    <summary>
+                      {{ result ? "原始执行记录" : "查看步骤" }}
+                    </summary>
+                    <p v-for="(s, i) in current.report?.steps" :key="i">
+                      {{ i + 1 }}. {{ s }}
+                    </p>
+                    <p v-if="current.report?.analysis">
+                      {{ current.report.analysis }}
+                    </p>
+                    <p v-if="current.report?.error" class="hint err">
+                      {{ current.report.error }}
+                    </p>
+                    <template v-for="i in current.report?.images" :key="i"
+                      ><button v-if="!images[i]" @click="run(() => image(i))">
+                        查看截图 {{ i + 1 }}</button
+                      ><img v-else :src="images[i]" alt="测试步骤截图"
+                    /></template>
+                    <small v-if="current.report?.imageError"
+                      >部分截图未能上传，请在本机查看。</small
+                    >
+                  </details>
+                </div>
               </template>
             </div>
             <footer class="row" :inert="busy">
@@ -1543,6 +1555,7 @@ npm start</pre>
                     取消任务</button
                   ><button
                     v-if="current.status === 'review'"
+                    :disabled="edited?.length === 0 || info"
                     class="primary"
                     @click="run(() => decide('confirm'))"
                   >
@@ -1569,6 +1582,36 @@ npm start</pre>
   </div>
 </template>
 <style scoped>
+.runTime {
+  font-size: 13px;
+  margin: 5px 0 14px;
+  color: var(--m);
+}
+.head .agentLink {
+  margin-left: auto;
+  color: var(--p);
+  padding: 5px;
+}
+.infoLink {
+  padding: 5px;
+  color: var(--m);
+}
+.infoLink[aria-pressed="true"] {
+  color: var(--p);
+}
+@media (max-width: 460px) {
+  .head {
+    padding-inline: 12px;
+    gap: 5px;
+  }
+  .infoLink span {
+    display: none;
+  }
+  .head h2 {
+    font-size: 16px;
+  }
+}
+
 @media (min-width: 901px) {
   .drawer.alongside {
     right: 415px;

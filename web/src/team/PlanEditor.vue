@@ -1,11 +1,16 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
+import { ChevronRight, Pencil, Plus } from "lucide-vue-next";
 import type { CaseStep } from "./client";
-const props = defineProps<{ sites: string[]; blind?: boolean }>();
-const steps = defineModel<CaseStep[]>({ required: true });
+const props = defineProps<{
+  inputs: CaseStep[];
+  sites: string[];
+  blind?: boolean;
+}>();
+const output = defineModel<CaseStep[] | undefined>();
 const actions: Record<string, string> = {
   open: "打开站点",
-  reload: "刷新",
+  reload: "刷新页面",
   see: "验证可见",
   click: "点击",
   fill: "填写",
@@ -13,116 +18,324 @@ const actions: Record<string, string> = {
   absent: "验证消失",
   menu: "进入菜单",
 };
-const groups = computed(() => {
-  const list: { name: string; start: number; items: CaseStep[] }[] = [];
-  steps.value.forEach((s, i) => {
-    if (list.at(-1)?.name !== s.caseName)
-      list.push({ name: s.caseName, start: i, items: [] });
-    list.at(-1)!.items.push(s);
-  });
-  return list;
+const locked = computed(() => props.inputs.some((s) => s.action === "stage"));
+const groups = ref<
+  {
+    name: string;
+    steps: CaseStep[];
+    selected: boolean;
+    open: boolean;
+    editing: boolean;
+  }[]
+>([]);
+watch(
+  () => JSON.stringify(props.inputs),
+  () => {
+    const list: typeof groups.value = [];
+    for (const s of props.inputs) {
+      if (list.at(-1)?.name !== s.caseName)
+        list.push({
+          name: s.caseName,
+          steps: [],
+          selected: true,
+          open: false,
+          editing: false,
+        });
+      list.at(-1)!.steps.push({ ...s });
+    }
+    groups.value = list;
+  },
+  { immediate: true },
+);
+const chosen = computed(() => groups.value.filter((g) => g.selected));
+const selected = computed(() =>
+  chosen.value.flatMap((g) =>
+    g.steps.map((s) => ({ ...s, caseName: g.name.trim() })),
+  ),
+);
+const problem = computed(() => {
+  if (!chosen.value.length) return "请至少选择一条用例";
+  if (locked.value) return "";
+  if (selected.value.length > 48) return "所选步骤超过 48 步，请减少用例或步骤";
+  if (JSON.stringify(selected.value) === JSON.stringify(props.inputs))
+    return "";
+  const seen = new Set<string>();
+  for (const g of chosen.value) {
+    const name = g.name.trim();
+    if (!name || seen.has(name)) return "所选用例名称不能为空或重复";
+    seen.add(name);
+    if (
+      g.steps[0]?.action !== "open" ||
+      !g.steps.some((s) => s.action === "see")
+    )
+      return name + " 需从打开站点开始，并包含可见文字验证";
+    const sites = new Set<string>();
+    for (const s of g.steps) {
+      if (s.action === "open") sites.add(s.site);
+      if (!sites.has(s.site)) return name + " 需要先打开对应站点";
+      if (!["open", "reload", "enter"].includes(s.action) && !s.target.trim())
+        return name + " 有未填写的步骤";
+    }
+  }
+  return "";
 });
+watch(
+  [selected, problem],
+  () => {
+    output.value = problem.value
+      ? []
+      : JSON.stringify(selected.value) === JSON.stringify(props.inputs)
+        ? undefined
+        : selected.value;
+  },
+  { immediate: true, flush: "sync" },
+);
 function add() {
   let n = groups.value.length + 1;
-  while (steps.value.some((s) => s.caseName === "补充用例 " + n)) n++;
-  for (const action of ["open", "see"])
-    steps.value.push({
-      caseName: "补充用例 " + n,
-      site: props.sites[0],
+  while (groups.value.some((g) => g.name === "补充用例 " + n)) n++;
+  const name = "补充用例 " + n;
+  groups.value.push({
+    name,
+    open: true,
+    editing: true,
+    selected: true,
+    steps: ["open", "see"].map((action) => ({
+      caseName: name,
       action,
+      site: props.sites[0],
       target: "",
       value: "",
-    });
+    })),
+  });
+}
+function describe(s: CaseStep) {
+  if (s.action === "stage") return s.label;
+  return (
+    (actions[s.action] || s.label || s.action) +
+    (s.target ? "「" + s.target + "」" : "") +
+    (s.value ? " → " + s.value : "")
+  );
 }
 </script>
 <template>
-  <p>每条用例从打开站点开始，至少包含一次可见文字验证。</p>
-  <article v-for="group in groups" :key="group.start">
-    <div class="row">
-      <input
-        :value="group.name"
-        aria-label="用例名称"
-        maxlength="90"
-        @change="
-          (e) =>
-            group.items.forEach(
-              (s) =>
-                (s.caseName =
-                  (e.target as HTMLInputElement).value.trim() || group.name),
+  <div class="reviewList">
+    <div class="selectAll row">
+      <label
+        ><input
+          type="checkbox"
+          :checked="chosen.length === groups.length"
+          :indeterminate="chosen.length > 0 && chosen.length < groups.length"
+          @change="
+            groups.forEach(
+              (g) => (g.selected = ($event.target as HTMLInputElement).checked),
             )
-        "
-      />
-      <button @click="steps.splice(group.start, group.items.length)">
-        删除用例
+          "
+        />全选</label
+      >
+      <span>已选 {{ chosen.length }} / {{ groups.length }}</span>
+      <button v-if="!locked" class="ghost" @click="add">
+        <Plus :size="14" />添加用例
       </button>
     </div>
-    <div class="row step" v-for="(s, j) in group.items" :key="j">
-      <select v-model="s.site" aria-label="站点">
-        <option v-for="site in sites" :key="site" :value="site">
-          {{ site === "web" ? "Web" : "运营后台" }}
-        </option>
-      </select>
-      <select
-        v-model="s.action"
-        aria-label="动作"
-        @change="
-          s.target = '';
-          s.value = '';
-        "
-      >
-        <option
-          v-for="a in blind ? ['open', 'see', 'reload'] : Object.keys(actions)"
-          :key="a"
-          :value="a"
+    <div class="group" v-for="(g, n) in groups" :key="n">
+      <div class="row line">
+        <input
+          type="checkbox"
+          v-model="g.selected"
+          :aria-label="'选择 ' + g.name"
+        />
+        <button
+          class="toggle"
+          :aria-expanded="g.open"
+          @click="g.open = !g.open"
         >
-          {{ actions[a] }}
-        </option>
-      </select>
-      <button @click="steps.splice(group.start + j, 1)">移除</button>
-      <input
-        v-if="!['open', 'reload', 'enter'].includes(s.action)"
-        v-model="s.target"
-        placeholder="页面上的精确文字"
-        maxlength="180"
-      />
-      <input
-        v-if="s.action === 'fill'"
-        v-model="s.value"
-        placeholder="填写内容"
-        maxlength="180"
-      />
+          <b>{{ g.name }}</b
+          ><small>{{ g.steps.length }} 步</small><ChevronRight :size="15" />
+        </button>
+        <button
+          v-if="!locked"
+          class="ghost edit"
+          @click="
+            g.open = true;
+            g.editing = !g.editing;
+          "
+        >
+          <Pencil v-if="!g.editing" :size="13" />{{
+            g.editing ? "收起编辑" : "编辑"
+          }}
+        </button>
+      </div>
+      <div v-if="g.open" class="inside">
+        <ol v-if="!g.editing">
+          <li v-for="(s, j) in g.steps" :key="j">
+            <span>{{ s.site === "web" ? "Web" : "运营后台" }}</span
+            >{{ describe(s) }}
+          </li>
+        </ol>
+        <template v-else>
+          <input aria-label="用例名称" v-model="g.name" maxlength="90" />
+          <div v-for="(s, j) in g.steps" :key="j" class="step row">
+            <span>{{ j + 1 }}</span>
+            <select aria-label="站点" v-model="s.site">
+              <option v-for="site in sites" :key="site" :value="site">
+                {{ site === "web" ? "Web" : "运营后台" }}
+              </option>
+            </select>
+            <select
+              aria-label="动作"
+              v-model="s.action"
+              @change="
+                s.target = '';
+                s.value = '';
+              "
+            >
+              <option
+                v-for="a in blind
+                  ? ['open', 'see', 'reload']
+                  : Object.keys(actions)"
+                :key="a"
+                :value="a"
+              >
+                {{ actions[a] }}
+              </option>
+            </select>
+            <button @click="g.steps.splice(j, 1)">移除</button>
+            <input
+              v-if="!['open', 'reload', 'enter'].includes(s.action)"
+              v-model="s.target"
+              placeholder="页面上的精确文字"
+              maxlength="180"
+            />
+            <input
+              v-if="s.action === 'fill'"
+              v-model="s.value"
+              placeholder="填写内容"
+              maxlength="180"
+            />
+          </div>
+          <button
+            @click="
+              g.steps.push({
+                caseName: g.name,
+                site: g.steps.at(-1)?.site || sites[0],
+                action: 'see',
+                target: '',
+                value: '',
+              })
+            "
+          >
+            添加步骤
+          </button>
+        </template>
+      </div>
     </div>
-    <button
-      :disabled="steps.length >= 48"
-      @click="
-        steps.splice(group.start + group.items.length, 0, {
-          caseName: group.name,
-          site: group.items.at(-1)!.site,
-          action: 'see',
-          target: '',
-          value: '',
-        })
-      "
+    <p v-if="problem" class="err" role="alert">{{ problem }}</p>
+    <small v-if="locked"
+      >创建、审核和清理必须一起执行。开始时会生成 1
+      张头像，可能消耗宝石并短暂公开剧本。</small
     >
-      添加步骤
-    </button>
-  </article>
-  <button :disabled="steps.length > 46" @click="add">添加用例</button>
+  </div>
 </template>
 <style scoped>
-article {
+.reviewList {
+  margin-top: 16px;
+}
+.selectAll {
+  font-size: 13px;
+  color: var(--m);
+  min-height: 44px;
+}
+.selectAll label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: #282e42;
+}
+.selectAll button {
+  margin-left: auto;
+  color: var(--p);
+}
+.group {
   border: 1px solid var(--l);
-  padding: 12px;
-  margin: 10px 0;
   border-radius: 10px;
+  margin-bottom: 9px;
+  overflow: hidden;
+}
+.line {
+  padding: 0 12px;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+input[type="checkbox"] {
+  margin: 0;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  cursor: pointer;
+  accent-color: var(--p);
+}
+.toggle {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  white-space: normal;
+  border: 0;
+  padding: 15px 0;
+  min-height: 56px;
+  gap: 6px;
+}
+.toggle b {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 550;
+}
+.toggle small,
+.inside span {
+  color: var(--m);
+  white-space: nowrap;
+}
+.toggle[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+.edit {
+  padding: 5px;
+  color: var(--p);
+  font-size: 13px;
+  gap: 4px;
+}
+.inside {
+  background: #f8f9fc;
+  padding: 12px 15px;
+  border-top: 1px solid var(--l);
+}
+ol {
+  margin: 0;
+  padding-left: 22px;
+}
+li {
+  padding: 5px 0;
+  overflow-wrap: anywhere;
+}
+li span {
+  margin-right: 8px;
+  font-size: 12px;
 }
 .step {
   padding: 10px 0;
-  border-top: 1px solid var(--l);
-  margin-top: 10px;
+  flex-wrap: wrap;
 }
-.row input[aria-label] {
-  flex: 1;
-  min-width: 140px;
+.inside input {
+  width: 100%;
+}
+@media (max-width: 440px) {
+  .line {
+    padding: 0 8px;
+    gap: 6px;
+  }
+  .edit svg {
+    display: none;
+  }
 }
 </style>

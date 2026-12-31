@@ -39,6 +39,7 @@ try {
         return route.fulfill({
           json: { user: "member", devices: [], tasks: [task] },
         });
+      if (body.action === "caseHistory") return route.fulfill({ json: [] });
       if (body.action !== "detail") sent.push(body);
       return route.fulfill({ json: task });
     }
@@ -50,8 +51,9 @@ try {
   });
   await page.goto(origin);
   await page.getByText(task.title, { exact: true }).click();
+  await page.locator(".caseHead").first().click();
   await page.getByText("查看原来缺少的条件").waitFor();
-  await page.getByText("上次补测未能执行").waitFor();
+  await page.getByText("补测受阻").waitFor();
   const editor = page.getByLabel("这次想怎么测？").first();
   await page.getByText("只检查页面正常加载", { exact: true }).first().click();
   assert.equal(await editor.inputValue(), "页面正常加载就行");
@@ -69,6 +71,7 @@ try {
     index: 0,
     note: "页面正常加载就行啊",
   });
+  await page.locator(".caseHead").last().click();
   await page.getByText("让 Agent 自动查找", { exact: true }).click();
 
   await page.waitForFunction(
@@ -80,6 +83,7 @@ try {
     index: 1,
     note: "",
   });
+  await page.locator(".caseHead").first().click();
   const modal = page.locator("dialog");
   const open = () =>
     page.getByText("跳过此项", { exact: true }).first().click();
