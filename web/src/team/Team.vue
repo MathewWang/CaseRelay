@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { confirmAction } from "../shared/confirmation";
 import { nextTick, computed, ref, onMounted, onUnmounted, watch } from "vue";
 import {
   Info,
@@ -451,15 +452,49 @@ async function bind() {
   await switchProject(projectKey(id, p.id));
   drawer.value = "";
 }
-async function revoke(id: string) {
-  if (!confirm("解除这台设备的全部项目关联？未执行任务需要重新创建。")) return;
-  await team("revoke", { device: id });
-  if (id === attached.value) {
-    attached.value = "";
-    await wake();
+const revokedHere = ref("");
+async function revoke(d: Device) {
+  const here = d.id === attached.value;
+  const projects = (d.projects || [d]).map((p) => p.project);
+  const title =
+    (here ? "这台电脑" : d.name + " 的设备") + " · " + d.id.slice(0, 6);
+  const accepted = await confirmAction({
+    title: "解除设备关联？",
+    subject: title + " · " + projects.length + " 个项目",
+    items: projects,
+    message:
+      "解除后，这台设备将断开以上所有项目。历史报告会保留，未执行的任务需要重新创建。" +
+      (d.backupAt ? "此设备的云端配置备份将被删除。" : ""),
+    hint:
+      d.used && live(d)
+        ? "设备正在执行任务，解除后可能无法回传结果。建议等任务结束后再操作。"
+        : "只想更换 Agent？在项目菜单中打开「项目设置与登录」，点击「修改项目配置」即可切换。",
+    action: "确认解除",
+  });
+  if (!accepted) return;
+  await run(async () => {
+    await team("revoke", { device: d.id });
+    if (d.id === attached.value) {
+      revokedHere.value = d.id;
+      attached.value = "";
+      await wake();
+      local.value = undefined;
+      setupError.value = pairingError.value = "";
+    }
+    await refresh();
+  });
+}
+async function connectDevice() {
+  await openRunner();
+  if (!local.value || managing.value || !revokedHere.value) return;
+  if (attached.value === revokedHere.value) {
     local.value = undefined;
+    attached.value = "";
+    setupError.value = "本机仍在同步解除状态，请稍后重新检测。";
+    return;
   }
-  await refresh();
+  revokedHere.value = "";
+  if (!attached.value && !creating.value) onboarding.value = true;
 }
 function openTask() {
   if (!device.value) {
@@ -873,7 +908,9 @@ async function readPR() {
                   ? managing
                     ? "项目设置与登录"
                     : onboarding
-                      ? "创建项目"
+                      ? creating
+                        ? "创建项目"
+                        : "关联本机项目"
                       : "执行设备"
                   : drawer === "task"
                     ? "新建团队任务"
@@ -975,11 +1012,15 @@ async function readPR() {
                         @done="(id) => run(() => restored(d, id))"
                       />
                     </div>
-                    <button @click="run(() => revoke(d.id))">解除设备</button>
+                    <button @click="revoke(d)">解除设备</button>
                   </div>
                 </template>
                 <h3 v-if="managing">{{ device?.project }}</h3>
                 <div v-if="!local">
+                  <p v-if="revokedHere" class="hint" role="status">
+                    已解除本机设备。重新连接后，可在「修改项目配置」中选择新的
+                    Agent。
+                  </p>
                   <h3>第 1 步 · 连接本机 Agent</h3>
                   <p>
                     测试使用本机 Agent（Codex 或 Antigravity） 和
@@ -1000,7 +1041,7 @@ async function readPR() {
                     <button
                       class="primary"
                       :disabled="busy || (terminal && !code.trim())"
-                      @click="run(openRunner)"
+                      @click="run(connectDevice)"
                     >
                       {{
                         terminal
@@ -1041,37 +1082,8 @@ npm start</pre>
                     当前项目未关联到这台电脑。请在项目所属的执行设备上打开设置。
                   </p>
                 </template>
-                <template v-else
-                  ><template v-if="!onboarding"
-                    ><h3>本机 Agent 已连接</h3>
-                    <label
-                      >并发任务数
-                      <div class="row">
-                        <select v-model.number="limit">
-                          <option v-for="n in 4" :key="n" :value="n">
-                            {{ n }} 个任务{{ n === 2 ? "（默认）" : "" }}
-                          </option>
-                        </select>
-                        <button
-                          v-if="attached"
-                          :disabled="limit === local.limit"
-                          @click="run(setLimit)"
-                        >
-                          保存并发设置
-                        </button>
-                      </div></label
-                    >
-                    <small
-                      >不同项目可并行，同一项目依次执行。调低上限不会中断已开始的任务。</small
-                    >
-                    <h3 class="row">
-                      <span class="grow">本机项目</span
-                      ><button @click="creating = !creating">
-                        {{ creating ? "取消" : "新建项目" }}
-                      </button>
-                    </h3>
-                  </template>
-                  <p v-if="onboarding && creating">
+                <template v-else-if="onboarding">
+                  <p v-if="creating">
                     填写项目名称，配置测试站点并确认关联后，将自动切换到新项目。
                   </p>
                   <form v-if="creating" @submit.prevent="run(addProject)">
@@ -1084,26 +1096,27 @@ npm start</pre>
                     ><button class="primary">创建并配置</button>
                   </form>
                   <template v-else>
-                    <select
-                      v-if="!onboarding"
-                      :value="local.id"
-                      @change="
-                        (event) =>
-                          run(() =>
-                            changeProject(
-                              (event.target as HTMLSelectElement).value,
-                            ),
-                          )
-                      "
-                    >
-                      <option
-                        v-for="p in local.projects"
-                        :key="p.id"
-                        :value="p.id"
+                    <label v-if="local.projects.length > 1"
+                      >选择本机项目<select
+                        :value="local.id"
+                        @change="
+                          (event) =>
+                            run(() =>
+                              changeProject(
+                                (event.target as HTMLSelectElement).value,
+                              ),
+                            )
+                        "
                       >
-                        {{ p.name }}
-                      </option>
-                    </select>
+                        <option
+                          v-for="p in local.projects"
+                          :key="p.id"
+                          :value="p.id"
+                        >
+                          {{ p.name }}
+                        </option>
+                      </select></label
+                    >
                     <ProjectSetup
                       :key="local.id"
                       :linked="linked"
@@ -1111,7 +1124,6 @@ npm start</pre>
                       @saved="run(refresh)"
                       @ready="canBind = $event"
                     />
-
                     <template
                       v-if="
                         !linked && canBind && (local.env.web || local.env.admin)
@@ -1140,6 +1152,47 @@ npm start</pre>
                       </p></template
                     ></template
                   >
+                </template>
+                <template v-else>
+                  <h3>本机 Agent 已连接</h3>
+                  <label
+                    >并发任务数
+                    <div class="row">
+                      <select v-model.number="limit">
+                        <option v-for="n in 4" :key="n" :value="n">
+                          {{ n }} 个任务{{ n === 2 ? "（默认）" : "" }}
+                        </option>
+                      </select>
+                      <button
+                        v-if="attached"
+                        :disabled="limit === local.limit"
+                        @click="run(setLimit)"
+                      >
+                        保存并发设置
+                      </button>
+                    </div></label
+                  >
+                  <small
+                    >不同项目可并行，同一项目依次执行。调低上限不会中断已开始的任务。</small
+                  >
+                  <div class="hint row between" style="margin-top: 14px">
+                    <small class="grow"
+                      >测试项目的站点配置、登录会话与新建关联已移至左上角项目菜单。</small
+                    >
+                    <button
+                      v-if="
+                        local.projects.some(
+                          (p) => !local!.linked.includes(p.id),
+                        )
+                      "
+                      @click="
+                        onboarding = true;
+                        creating = false;
+                      "
+                    >
+                      关联本机项目
+                    </button>
+                  </div>
                 </template>
                 <h3 v-if="!onboarding && !managing">团队设备</h3>
                 <p
@@ -1644,10 +1697,7 @@ npm start</pre>
                         : "重新执行"
                     }}</button
                   ><button
-                    v-if="
-                      !current.parentId &&
-                      current.status === 'cancelled'
-                    "
+                    v-if="!current.parentId && current.status === 'cancelled'"
                     @click="run(() => revise(current!))"
                   >
                     {{

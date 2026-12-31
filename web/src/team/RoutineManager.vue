@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { confirmAction } from "../shared/confirmation";
 import { projectKey } from "./projects";
 import TestData from "../shared/TestData.vue";
 import ScenarioEditor from "./ScenarioEditor.vue";
@@ -93,7 +94,14 @@ async function save() {
   }
 }
 async function remove(r: Routine) {
-  if (!confirm("删除「" + r.title + "」？已生成的团队任务和报告会保留。"))
+  if (
+    !(await confirmAction({
+      title: "删除固定任务？",
+      subject: r.title,
+      message: "已生成的团队任务和报告会保留。",
+      action: "确认删除",
+    }))
+  )
     return;
   await team("deleteRoutine", { id: r.id });
   emit("changed");

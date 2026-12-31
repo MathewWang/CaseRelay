@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { confirmAction } from "../shared/confirmation";
 import { computed, ref } from "vue";
 import { api } from "../api";
 import { state, note, update } from "../workspace";
@@ -26,7 +27,12 @@ const pending = ref(false),
 async function act(action: string, id?: string) {
   if (
     action === "forget" &&
-    !confirm("确定移除该账号在 CaseRelay 保存的登录会话？")
+    !(await confirmAction({
+      title: "移除登录会话？",
+      subject: title + " · " + current.value?.name,
+      message: "将移除此账号在 CaseRelay 中保存的登录会话。",
+      action: "确认移除",
+    }))
   )
     return;
   busy.value = true;
@@ -82,8 +88,9 @@ async function act(action: string, id?: string) {
     </div>
     <div class="row">
       <button @click="act('login')">
-        {{ pending ? "重新打开" : current ? "重新登录" : "打开登录" }}</button
-      ><button
+        {{
+          pending ? "重新打开" : current ? "重新登录" : "打开登录"
+        }}</button><button
         v-if="!task || pending"
         :class="{ primary: task }"
         @click="act('capture')"

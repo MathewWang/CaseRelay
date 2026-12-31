@@ -63,6 +63,11 @@ try {
       pending = {
         id: "third",
         name: body.name,
+        linked: projects.map((p) => p.projectId),
+        projects: [
+          ...projects.map((p) => ({ id: p.projectId, name: p.project })),
+          { id: "third", name: body.name },
+        ],
         env: { web: "", admin: "", repo: "" },
       };
       return ok(pending);
@@ -196,6 +201,8 @@ try {
   await page.getByText("创建项目", { exact: true }).click();
   await page.getByLabel("新项目名称").fill("Third");
   await page.getByText("创建并配置").click();
+  await page.getByLabel("选择本机项目").waitFor();
+  assert.equal(await page.getByLabel("选择本机项目").inputValue(), "third");
   await page.locator("#web").fill("https://example.test");
   await page.getByText("保存并继续").click();
   await page.getByText("确认关联项目", { exact: true }).click();

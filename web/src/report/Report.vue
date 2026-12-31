@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { confirmAction } from "../shared/confirmation";
 import { computed, ref } from "vue";
 import { api } from "../api";
 import {
@@ -70,7 +71,12 @@ async function action(
 ) {
   if (
     route === "delete-run" &&
-    !confirm("删除此任务记录及关联截图？此操作不可撤销。")
+    !(await confirmAction({
+      title: "删除任务记录？",
+      subject: props.run.title,
+      message: "将同时删除关联截图，此操作无法撤销。",
+      action: "确认删除",
+    }))
   )
     return;
   busy.value = true;

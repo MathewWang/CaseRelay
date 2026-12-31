@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { confirmAction } from "../shared/confirmation";
 import { onMounted, ref } from "vue";
 import { api } from "../api";
 import { state, panel, update, close, note } from "../workspace";
@@ -44,7 +45,11 @@ async function save() {
     state.value.accounts.some(
       (p) => env.value[p.site].trim() !== state.value.env[p.site],
     ) &&
-    !confirm("修改网址会清除变更站点的测试账号会话，是否继续？")
+    !(await confirmAction({
+      title: "保存新网址？",
+      message: "变更网址的站点将清除已保存的测试账号会话，需要重新登录。",
+      action: "确认保存",
+    }))
   )
     return;
   if (setupDevice) {
@@ -62,7 +67,13 @@ async function save() {
   note("已保存在本机");
 }
 async function cleanupShots() {
-  if (!confirm("清理 14 天前或超出最近 30 条的历史任务截图？任务文字记录会保留。"))
+  if (
+    !(await confirmAction({
+      title: "清理历史截图？",
+      message: "将清理 14 天前或超出最近 30 条的任务截图，保留任务文字记录。",
+      action: "确认清理",
+    }))
+  )
     return;
   busy.value = true;
   try {
@@ -78,7 +89,14 @@ async function cleanupShots() {
   }
 }
 async function logout() {
-  if (confirm("清空此项目所有站点保存的登录会话？")) {
+  if (
+    await confirmAction({
+      title: "清空登录会话？",
+      subject: state.value.name,
+      message: "将移除此项目所有站点保存的登录会话，需要重新登录。",
+      action: "确认清空",
+    })
+  ) {
     await api("logout");
     update(await api("state"));
   }
@@ -273,7 +291,10 @@ onMounted(async () => {
     <p v-else class="hint">保存网址后，重新打开项目设置可添加测试账号。</p>
     <template v-if="!setupDevice">
       <h3>本机存储维护</h3>
-      <small>保留最近 30 条且 14 天内的任务截图，清理更早的历史截图以释放磁盘空间。</small>
+      <small
+        >保留最近 30 条且 14
+        天内的任务截图，清理更早的历史截图以释放磁盘空间。</small
+      >
       <div>
         <button @click="cleanupShots">清理历史截图</button>
       </div>
