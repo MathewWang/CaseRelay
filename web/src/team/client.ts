@@ -84,6 +84,7 @@ export type Task = {
   goal: string;
   parentId?: string;
   followUp?: string;
+  actionHint?: string;
   finishNote?: string;
   hasIssues?: boolean;
   hasFailure?: boolean;
@@ -114,6 +115,10 @@ export type Task = {
     cases?: {
       name: string;
       attempts: number;
+      finalStatus?: string;
+      start?: number;
+      end?: number;
+      trace?: { status: string; reason?: string }[];
       status: string;
       reason?: string;
     }[];
@@ -131,6 +136,7 @@ export type Task = {
       note?: string;
     }[];
     images?: number[];
+    imageSteps?: Record<number, number>;
     imageError?: boolean;
   };
 };

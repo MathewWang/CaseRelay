@@ -40,6 +40,7 @@ import BatchReview from "./BatchReview.vue";
 import ProjectSetup from "./ProjectSetup.vue";
 import { runner, redeem } from "../connection";
 import type { Project } from "./client";
+import { state } from "./execution";
 import { stamp } from "../workspace";
 const user = ref(""),
   password = ref(""),
@@ -188,7 +189,7 @@ const labels: Record<string, string> = {
   completed: "已完成",
   partial: "待补充",
   cancelled: "已取消",
-  blocked: "需处理",
+  blocked: "执行受阻",
 };
 const ongoing = ["queued", "planning", "approved", "running"];
 const newRoutine = ref(false);
@@ -528,6 +529,26 @@ async function revise(t: Task) {
   else dataPlan.value = t.dataPlan || "";
   custom.value = !t.pr && !!t.dataPlan;
 }
+const newer = computed(() => {
+  const t = current.value;
+  if (!t?.routineId || board.value.routinePlans?.some((p) => p.id === t.id))
+    return;
+  return board.value.tasks.find(
+    (x) => x.routineId === t.routineId && x.created > t.created,
+  );
+});
+const result = computed(
+  () =>
+    !!current.value &&
+    [
+      "passed",
+      "failed",
+      "blocked",
+      "partial",
+      "completed",
+      "cancelled",
+    ].includes(current.value.status),
+);
 function progressText(t: Task) {
   if (t.status === "review") return "请核对下方用例，确认后仍需手动开始测试。";
   if (t.parentId && ["partial", "blocked", "cancelled"].includes(t.status))
@@ -641,10 +662,12 @@ async function resolvePending(action: string, index: number, note: string) {
 }
 async function show(t: Task) {
   edited.value = undefined;
+  chatting.value = false;
   current.value = t;
   Object.values(images.value).forEach((url) => URL.revokeObjectURL(url));
   images.value = {};
   drawer.value = "detail";
+  document.querySelector(".drawer .body")?.scrollTo(0, 0);
   await refresh();
 }
 async function decide(action: string) {
@@ -1249,9 +1272,22 @@ npm start</pre>
               <template v-else-if="current"
                 ><h2>{{ current.title }}</h2>
                 <p>
-                  {{ current.name }} · {{ stamp(current.created) }} ·
-                  {{ labels[current.status] }}
+                  {{
+                    current.parentId
+                      ? "补测"
+                      : newer
+                        ? "历史执行"
+                        : result
+                          ? "本次记录"
+                          : "任务创建"
+                  }}
+                  · {{ stamp(current.created) }} · {{ current.name }} ·
+                  {{ state(current, labels) }}
                 </p>
+                <button v-if="newer" @click="run(() => show(newer!))">
+                  查看最新执行 · {{ stamp(newer.created) }} ·
+                  {{ state(newer, labels) }}
+                </button>
                 <div
                   class="pin-task"
                   v-if="
@@ -1279,38 +1315,62 @@ npm start</pre>
                 <div class="hint">
                   {{ progressText(current) }}
                 </div>
-                <p v-if="current.sourceId">复用原用例 · 保留原测试范围</p>
-                <p v-else-if="current.refresh">
-                  手动刷新用例 · 确认新版后更新固定任务
-                </p>
-                <p>{{ current.goal }}</p>
-                <p v-if="current.instruction">
-                  追加要求 · {{ current.instruction }}
-                </p>
-                <details
-                  v-for="(s, index) in current.scenarios"
-                  :key="index"
-                  class="hint"
+                <button
+                  v-if="
+                    current.actionHint === '待重新登录' &&
+                    device &&
+                    current.owner === board.user
+                  "
+                  @click="run(openSettings)"
                 >
-                  <summary>补充场景 · {{ s.priority }} · {{ s.title }}</summary>
-                  <p>反馈 · {{ s.symptom }}</p>
-                  <p>前置 · {{ s.precondition }}</p>
-                  <p>路径 · {{ s.steps }}</p>
-                  <p>预期 · {{ s.expected }}</p>
-                </details>
-                <div class="hint" v-if="current.dataPlan">
-                  <b>仅操作本次自建数据</b>
-                  <p style="white-space: pre-wrap; overflow-wrap: anywhere">
-                    {{ current.dataPlan }}
+                  打开项目设置并重新登录
+                </button>
+                <button
+                  v-if="current.actionHint === 'Agent 执行异常'"
+                  @click="drawer = 'bind'"
+                >
+                  检查执行设备
+                </button>
+                <details :key="current.id + 'goal'" :open="!result">
+                  <summary>测试目标与方案说明</summary>
+                  <p v-if="current.sourceId">复用原用例 · 保留原测试范围</p>
+                  <p v-else-if="current.refresh">
+                    手动刷新用例 · 确认新版后更新固定任务
                   </p>
-                  执行时自动替换唯一标识。请核对创建、验证和清理步骤。
-                </div>
-                <p>{{ current.report?.summary }}</p>
-                <p v-for="c in current.report?.changes" :key="c.number">
-                  #{{ c.number }} {{ c.title }} · {{ c.sha.slice(0, 8) }} ·
-                  部署版本未核实
-                </p>
+                  <p>{{ current.goal }}</p>
+                  <p v-if="current.instruction">
+                    追加要求 · {{ current.instruction }}
+                  </p>
+                  <details
+                    v-for="(s, index) in current.scenarios"
+                    :key="index"
+                    class="hint"
+                  >
+                    <summary>
+                      补充场景 · {{ s.priority }} · {{ s.title }}
+                    </summary>
+                    <p>反馈 · {{ s.symptom }}</p>
+                    <p>前置 · {{ s.precondition }}</p>
+                    <p>路径 · {{ s.steps }}</p>
+                    <p>预期 · {{ s.expected }}</p>
+                  </details>
+                  <div class="hint" v-if="current.dataPlan">
+                    <b>仅操作本次自建数据</b>
+                    <p style="white-space: pre-wrap; overflow-wrap: anywhere">
+                      {{ current.dataPlan }}
+                    </p>
+                    执行时自动替换唯一标识。请核对创建、验证和清理步骤。
+                  </div>
+                  <p>{{ current.report?.summary }}</p>
+                  <p v-for="c in current.report?.changes" :key="c.number">
+                    #{{ c.number }} {{ c.title }} · {{ c.sha.slice(0, 8) }} ·
+                    部署版本未核实
+                  </p>
+                </details>
                 <FollowUp
+                  :labels="labels"
+                  :images="images"
+                  @image="(i) => run(() => image(i))"
                   @chat="openChat"
                   :key="current.id"
                   :task="current"
@@ -1350,15 +1410,6 @@ npm start</pre>
                     edited?.length ?? current.report?.steps?.length
                   }}）
                 </h3>
-                <div
-                  class="item"
-                  v-for="(c, i) in current.report?.cases"
-                  :key="i"
-                >
-                  <b class="grow">{{ c.name }}</b>原始执行 ·
-                  {{ labels[c.status] || c.status }} · {{ c.attempts }} 次
-                  {{ c.reason }}
-                </div>
                 <button
                   v-if="
                     current.status === 'review' &&
@@ -1380,25 +1431,35 @@ npm start</pre>
                   :sites="current.sites"
                   :blind="current.report?.blind"
                 />
-                <template v-else
-                  ><p v-for="(s, i) in current.report?.steps" :key="i">
+                <details
+                  v-else-if="
+                    current.report?.steps?.length ||
+                    current.report?.analysis ||
+                    current.report?.error ||
+                    current.report?.images?.length
+                  "
+                  :key="current.id + 'evidence'"
+                  :open="!result || !current.report?.cases?.length"
+                >
+                  <summary>{{ result ? "原始执行记录" : "查看步骤" }}</summary>
+                  <p v-for="(s, i) in current.report?.steps" :key="i">
                     {{ i + 1 }}. {{ s }}
-                  </p></template
-                >
-                <p v-if="current.report?.analysis">
-                  {{ current.report.analysis }}
-                </p>
-                <p v-if="current.report?.error" class="hint err">
-                  {{ current.report.error }}
-                </p>
-                <template v-for="i in current.report?.images" :key="i"
-                  ><button v-if="!images[i]" @click="run(() => image(i))">
-                    查看截图 {{ i + 1 }}</button
-                  ><img v-else :src="images[i]" alt="测试步骤截图"
-                /></template>
-                <small v-if="current.report?.imageError"
-                  >部分截图未能上传，请在本机查看。</small
-                >
+                  </p>
+                  <p v-if="current.report?.analysis">
+                    {{ current.report.analysis }}
+                  </p>
+                  <p v-if="current.report?.error" class="hint err">
+                    {{ current.report.error }}
+                  </p>
+                  <template v-for="i in current.report?.images" :key="i"
+                    ><button v-if="!images[i]" @click="run(() => image(i))">
+                      查看截图 {{ i + 1 }}</button
+                    ><img v-else :src="images[i]" alt="测试步骤截图"
+                  /></template>
+                  <small v-if="current.report?.imageError"
+                    >部分截图未能上传，请在本机查看。</small
+                  >
+                </details>
               </template>
             </div>
             <footer class="row" :inert="busy">

@@ -14,6 +14,7 @@ import type { Board, Task } from "./client";
 import ProjectPicker from "./ProjectPicker.vue";
 import type { ProjectOption } from "./projects";
 import RoutineShelf from "./RoutineShelf.vue";
+import { state } from "./execution";
 import { stamp } from "../workspace";
 
 const props = defineProps<{
@@ -67,16 +68,15 @@ const filters = [
     test: (t: Task) => t.hasFailure || t.status === "failed",
   },
   {
-    short: "需我处理",
+    short: "待我操作",
     test: (t: Task) =>
       t.owner === props.board.user &&
       !t.parentId &&
-      (t.remaining || t.status === "blocked"),
-  },
-  {
-    short: "需处理",
-    test: (t: Task) =>
-      !!t.remaining || t.status === "blocked" || t.status === "partial",
+      (["review", "confirmed"].includes(t.followUp || t.status) ||
+        (!t.followUp &&
+          !t.finishNote &&
+          (!!t.remaining ||
+            ["blocked", "partial", "failed"].includes(t.status)))),
   },
   {
     short: "已确认",
@@ -88,8 +88,8 @@ const counts = computed(() =>
   filters.map((f) => props.board.tasks.filter(f.test).length),
 );
 const tabs = computed(() => {
-  const visible = [0, 2, 3, 5];
-  if (counts.value[6]) visible.splice(2, 0, 6);
+  const visible = [0, 2, 3];
+  if (counts.value[5]) visible.splice(2, 0, 5);
   if (counts.value[4]) visible.push(4);
   if (!visible.includes(selected.value)) visible.push(selected.value);
   return visible;
@@ -178,6 +178,7 @@ function title(t: Task) {
     <RoutineShelf
       v-if="!batch"
       :items="board.routines || []"
+      :plans="board.routinePlans || []"
       :tasks="
         [...(board.routinePlans || []), ...board.tasks].sort(
           (a, b) => b.created - a.created,
@@ -281,14 +282,11 @@ function title(t: Task) {
                   查看同批 {{ t.total }} 个 PR
                 </button>
               </div>
-              <small
-                ><b v-if="t.followUp">补测{{ labels[t.followUp] }} · </b
-                >{{ t.progress || t.sites.join(" / ") }}</small
-              >
+              <small>{{ t.progress || t.sites.join(" / ") }}</small>
             </td>
             <td>
-              <span class="pill" :class="t.status">{{
-                t.status === "partial" ? "需处理" : labels[t.status] || t.status
+              <span class="pill" :class="t.followUp || t.status">{{
+                state(t, labels)
               }}</span>
             </td>
             <td>

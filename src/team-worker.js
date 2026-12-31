@@ -595,6 +595,14 @@ export function attachWorker(
         status: g.status,
         reason: g.reason,
         attempts: g.attempts?.length,
+        start: g.start,
+        end: g.end,
+        trace: g.attempts?.map((a) => ({
+          status: a.status,
+          reason: [...(a.setup || []), ...(a.results || [])]
+            .find((s) => !s.ok)
+            ?.error?.slice(0, 180),
+        })),
       })),
       steps: run.results.map(
         (x) =>
@@ -604,6 +612,7 @@ export function attachWorker(
           (x.error ? " · " + x.error : ""),
       ),
       images: [],
+      imageSteps: {},
     };
     if (project.images) {
       const shots = run.results
@@ -622,6 +631,7 @@ export function attachWorker(
             png: bytes.toString("base64"),
           });
           report.images.push(index);
+          report.imageSteps[index] = run.results.indexOf(s);
         } catch {
           report.imageError = true;
         }

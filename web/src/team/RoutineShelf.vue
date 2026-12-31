@@ -2,9 +2,14 @@
 import { computed, ref, onMounted, onUnmounted, watch } from "vue";
 import { ChevronLeft, ChevronRight, Plus, Search } from "lucide-vue-next";
 import type { Routine, Task } from "./client";
+import ExecutionHistory from "./ExecutionHistory.vue";
+import { stamp } from "../workspace";
+import { state } from "./execution";
 import RoutineActions from "./RoutineActions.vue";
+const history = ref<Routine>();
 const props = defineProps<{
   items: Routine[];
+  plans: Task[];
   tasks: Task[];
   labels: Record<string, string>;
   busy: boolean;
@@ -19,7 +24,12 @@ const searching = ref(false);
 const results = computed(() => {
   const latest = new Map<string, Task>();
   for (const t of props.tasks)
-    if (t.routineId && !latest.has(t.routineId)) latest.set(t.routineId, t);
+    if (
+      t.routineId &&
+      !props.plans.some((p) => p.id === t.id) &&
+      !latest.has(t.routineId)
+    )
+      latest.set(t.routineId, t);
   return props.items
     .filter((r) =>
       [r.title, r.project, r.goal]
@@ -27,7 +37,11 @@ const results = computed(() => {
         .toLowerCase()
         .includes(query.value.trim().toLowerCase()),
     )
-    .map((r) => ({ r, last: latest.get(r.id) }))
+    .map((r) => ({
+      r,
+      last: latest.get(r.id),
+      plan: props.plans.find((p) => p.routineId === r.id),
+    }))
     .sort((a, b) => (b.last?.created || 0) - (a.last?.created || 0));
 });
 const track = ref<HTMLElement>();
@@ -67,22 +81,21 @@ watch(
   },
   { flush: "post" },
 );
-function time(ms: number) {
-  const d = new Date(ms),
-    today = new Date();
-  if (d.toDateString() === today.toDateString())
-    return d.toLocaleTimeString("zh-CN", {
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  today.setDate(today.getDate() - 1);
-  return d.toDateString() === today.toDateString()
-    ? "昨天"
-    : d.getMonth() + 1 + "/" + d.getDate();
-}
 </script>
 <template>
   <div class="shelf">
+    <ExecutionHistory
+      v-if="history"
+      :routine="history"
+      :labels="labels"
+      @close="history = undefined"
+      @show="
+        (t) => {
+          history = undefined;
+          $emit('show', t);
+        }
+      "
+    />
     <div class="row tools">
       <h2>我的固定任务</h2>
       <span class="total">{{ items.length }}</span><span class="grow" />
@@ -124,7 +137,7 @@ function time(ms: number) {
         @keydown.left.prevent="move(-1)"
         @keydown.right.prevent="move(1)"
       >
-        <div class="entry row" v-for="{ r, last } in results" :key="r.id">
+        <div class="entry row" v-for="{ r, last, plan } in results" :key="r.id">
           <div class="grow">
             <button
               v-if="r.confirmedId"
@@ -139,10 +152,18 @@ function time(ms: number) {
               <button
                 v-if="last"
                 class="pill recent"
-                :class="last.status"
+                :class="last.followUp || last.status"
                 @click="$emit('show', last)"
               >
-                {{ labels[last.status] }}
+                {{ state(last, labels) }}
+              </button>
+              <button
+                v-else-if="plan"
+                class="pill recent"
+                :class="plan.status"
+                @click="$emit('show', plan)"
+              >
+                方案 · {{ labels[plan.status] }}
               </button>
               <span
                 v-else
@@ -164,9 +185,18 @@ function time(ms: number) {
                         : "未生成"
                 }}</span
               >
-              <span class="projectName" :title="r.project">{{
-                r.project
-              }}</span><span v-if="last">· {{ time(last.created) }}</span>
+              <span v-if="last">最近 {{ stamp(last.created) }}</span
+              ><button
+                v-if="
+                  last &&
+                  plan?.status === 'blocked' &&
+                  plan.created > last.created
+                "
+                class="history"
+                @click="$emit('show', plan)"
+              >
+                查看方案异常</button
+              ><button class="history" @click="history = r">执行历史</button>
             </div>
           </div>
           <RoutineActions
@@ -298,7 +328,16 @@ strong {
 .title:hover {
   color: var(--p);
 }
+.history {
+  background: none;
+  border: 0;
+  padding: 2px;
+  color: var(--p);
+  font-size: 13px;
+  height: auto;
+}
 .info {
+  flex-wrap: wrap;
   margin-top: 8px;
   font-size: 13px;
   color: #626a7b;

@@ -32,6 +32,23 @@ export function actionable(task) {
   });
   return next;
 }
+function hint(t) {
+  if (t.finishNote || (t.status === "completed" && !unresolved(t))) return;
+  const reasons = [
+    t.progress,
+    t.report?.error,
+    ...(t.report?.cases || []).map((c, n) =>
+      effective(c, n, t.report.pending || []) === "blocked" ? c.reason : "",
+    ),
+  ].join(" ");
+  if (/会话已过期|请重新登录|登录失效|未登录|登录已过期/.test(reasons))
+    return "待重新登录";
+  if (/Agent.*(异常|超时|离线)|设备离线|Runner.*离线/i.test(reasons))
+    return "Agent 执行异常";
+  if (t.report?.pending?.some((i) => !finalItem(i) && i.original))
+    return "待重测";
+  if (unresolved(t)) return "待补充测试条件";
+}
 export function present(task) {
   const next = actionable(task);
   if (
@@ -51,6 +68,8 @@ export function present(task) {
   return {
     ...next,
     remaining,
+    actionHint: hint(next),
+    followUp: followUpStatus(next.report),
     hasFailure: view.hasFailure,
     hasBlock: view.hasBlock,
     status,
@@ -60,14 +79,7 @@ export function present(task) {
 export function summarize(task) {
   const cases = task.report?.cases || [],
     items = task.report?.pending || [];
-  const results = cases.map((c, n) => {
-    const i = items.find((i) => i.caseIndex === n);
-    if (i?.result === "passed" && !(c.status === "failed" && i.limited))
-      return "passed";
-    if (i?.result === "failed") return "failed";
-    if (i?.result === "skipped" && c.status === "blocked") return "skipped";
-    return c.status;
-  });
+  const results = cases.map((c, n) => effective(c, n, items));
   results.push(
     ...items
       .filter((i) => i.caseIndex === undefined && finalItem(i))
@@ -198,4 +210,28 @@ export function loadScope(task, item, note) {
         )
         .join("。")
     : undefined;
+}
+
+function effective(c, n, items) {
+  const i = items.find((i) => i.caseIndex === n);
+  if (i?.result === "passed" && !(c.status === "failed" && i.limited))
+    return "passed";
+  if (i?.result === "failed") return "failed";
+  if (i?.result === "skipped" && c.status === "blocked") return "skipped";
+  return c.status;
+}
+
+export function detail(task) {
+  const t = present(task);
+  if (!t.report?.cases) return t;
+  return {
+    ...t,
+    report: {
+      ...t.report,
+      cases: t.report.cases.map((c, n) => ({
+        ...c,
+        finalStatus: effective(c, n, t.report.pending || []),
+      })),
+    },
+  };
 }

@@ -2,11 +2,18 @@
 import { computed, ref } from "vue";
 import { scriptRecipe } from "../../../src/domain/script-recipe.js";
 import { discoveryItem } from "../../../src/domain/discovery.js";
+import CaseRecord from "./CaseRecord.vue";
 import SkipDialog from "./SkipDialog.vue";
 import type { Task } from "./client";
-const props = defineProps<{ task: Task; owner: boolean }>();
+const props = defineProps<{
+  task: Task;
+  owner: boolean;
+  labels: Record<string, string>;
+  images: Record<number, string>;
+}>();
 const emit = defineEmits<{
   chat: [index: number];
+  image: [index: number];
   open: [id: string];
   resolve: [action: string, index: number, note: string];
 }>();
@@ -46,6 +53,29 @@ const targets = computed(() =>
       !final(item.result) && (selected.value === -1 || selected.value === i),
   ),
 );
+const rows = computed(() => {
+  const cases = props.task.report?.cases || [];
+  const linked = new Set(items.value.map((i) => i.caseIndex));
+  const pending = items.value.map((item, i) => ({
+    item,
+    i,
+    c: item.caseIndex === undefined ? undefined : cases[item.caseIndex],
+  }));
+  const original = cases.flatMap((c, n) =>
+    linked.has(n) ? [] : [{ c, item: undefined, i: -1 - n }],
+  );
+  const priority = (r: (typeof pending)[number]) =>
+    r.item.active
+      ? r.item.result === "review"
+        ? 0
+        : r.item.result === "confirmed"
+          ? 1
+          : 2
+      : final(r.item.result)
+        ? 4
+        : 3;
+  return [...pending.sort((a, b) => priority(a) - priority(b)), ...original];
+});
 function confirmSkip(note: string) {
   const index = selected.value;
   if (index === undefined) return;
@@ -57,138 +87,182 @@ function confirmSkip(note: string) {
   <button v-if="task.parentId" @click="emit('open', task.parentId)">
     返回原任务
   </button>
-  <details
-    v-if="items.length"
-    :open="canAct || task.status === 'completed' || !!task.parentId"
-  >
-    <summary>{{ left ? "待处理 " + left + " 项" : "补测与跳过记录" }}</summary>
-    <div v-if="left" class="guide">
-      <b>这些场景还没测完</b>
-      <p v-if="task.parentId">返回原任务，补充缺少的信息或跳过这项。</p>
-      <p v-else-if="canAct && task.dataPlan === scriptRecipe">
-        原有剧本流程的执行结果已保留。以下额外场景未执行，跳过后也不会计入通过数。
-      </p>
-      <p v-else-if="canAct">
-        只处理你选的这一项，保留其他结果。补测会先生成用例，等你确认并点击「开始测试」后才执行。跳过会记录为未执行。
-      </p>
-      <p v-else-if="!owner">由发起人补充信息或跳过，其他成员可以查看进度。</p>
-      <p v-else-if="['review', 'confirmed'].includes(task.status)">
-        先确认已有用例并开始测试。运行结束后再逐项处理，这些场景不影响本次执行。
-      </p>
-      <p v-else>已有用例执行结束后，可逐项处理。</p>
-    </div>
-    <article v-for="(item, i) in items" :key="i">
-      <b>{{ item.name }}</b>
-      <button class="ghost quick" @click="emit('chat', i)">
-        与 Agent 沟通
-      </button>
-      <p v-if="item.original" class="tip">
-        原用例{{ item.original === "blocked" ? "未完成" : "验证失败" }} ·
-        {{ item.needs }}。{{
-          item.original === "failed"
-            ? "跳过或仅验证加载会保留原失败。"
-            : "补测或跳过后更新此项。 "
-        }}
-      </p>
-      <p v-if="item.expected && !item.original">
-        <span>要验证什么</span>{{ item.expected }}
-      </p>
-      <details
-        v-if="
-          item.needs &&
-          !item.original &&
-          !final(item.result) &&
-          !item.active &&
-          !discoveryItem(task, item)
-        "
-        class="needs"
-      >
-        <summary>查看原来缺少的条件</summary>
-        {{ item.needs }}
-      </details>
-      <strong v-if="item.result">{{
-        item.active
-          ? activity[item.result] || "补测进行中"
-          : outcomes[item.result]
-      }}</strong>
+  <section v-if="rows.length">
+    <h3>
+      {{
+        left
+          ? canAct
+            ? "下一步 · 还有 " + left + " 项未完成"
+            : "未完成 " + left + " 项"
+          : "用例结果"
+      }}
+    </h3>
+    <p v-if="left && !canAct">
+      {{
+        task.parentId
+          ? "请返回原任务继续。"
+          : !owner
+            ? "由发起人操作。"
+            : "这些场景暂未覆盖，已有用例可先执行。"
+      }}
+    </p>
+    <article v-for="{ item, i, c } in rows" :key="i">
+      <div class="caseHead">
+        <b>{{ item?.name || c?.name }}</b>
+        <span
+          v-if="c?.finalStatus === 'failed' && final(item?.result)"
+          class="pill failed"
+          >验证失败</span
+        >
+        <span v-else-if="item" class="pill" :class="item.result || 'review'">{{
+          item.active
+            ? activity[item.result!] || "补测进行中"
+            : outcomes[item.result!] ||
+              (item.original ? "待重测" : "待补充测试条件")
+        }}</span>
+        <span v-else-if="c" class="pill" :class="c.status">{{
+          c.status === "passed"
+            ? c.attempts > 1
+              ? "重试通过"
+              : "首次通过"
+            : labels[c.status] || c.status
+        }}</span>
+      </div>
       <p
         v-if="
-          item.note && !(item.result === 'blocked' && discoveryItem(task, item))
+          c?.finalStatus === 'failed' &&
+          (item?.result === 'skipped' || (item?.limited && final(item.result)))
         "
+      >
+        原验证失败仍保留，本次未完整复验。
+      </p>
+      <p
+        v-if="
+          item?.result === 'skipped' || (item?.limited && final(item.result))
+        "
+        class="tip"
       >
         {{ item.note }}
       </p>
-      <button v-if="item.childId" @click="emit('open', item.childId)">
-        {{
-          item.active
-            ? item.result === "review"
+      <p v-if="!item && c?.reason && c.status !== 'passed'">{{ c.reason }}</p>
+      <template v-if="item && !final(item.result)">
+        <button
+          v-if="item.active && item.childId"
+          class="primary"
+          @click="emit('open', item.childId)"
+        >
+          {{
+            item.result === "review"
               ? "查看并确认补测用例"
               : item.result === "confirmed"
                 ? "查看并开始补测"
                 : "查看补测进度"
-            : "查看上次补测"
-        }}
-      </button>
-      <template v-if="canAct && !item.active && !final(item.result)">
-        <template v-if="task.dataPlan === scriptRecipe">
-          <p>
-            分阶段剧本流程无法单独补跑这一项。可点击「跳过此项」，在原因中记录人工核验结果或暂时无法验证的原因。
+          }}
+        </button>
+        <button class="ghost quick" @click="emit('chat', i)">
+          与 Agent 沟通
+        </button>
+        <template v-if="!item.active">
+          <p v-if="item.original" class="tip">
+            原用例{{ item.original === "blocked" ? "未完成" : "验证失败" }} ·
+            {{ item.needs }}。{{
+              item.original === "failed"
+                ? "跳过或仅验证加载会保留原失败。"
+                : "补测或跳过后更新此项。 "
+            }}
           </p>
-          <button @click="selected = i">跳过此项</button>
-        </template>
-        <div v-else class="editor">
-          <label
-            >这次想怎么测？
-            <textarea
-              rows="2"
-              maxlength="160"
-              v-model="notes[i]"
-              placeholder="说一句就行，例如：页面正常加载就行"
-            ></textarea>
-          </label>
-          <button
-            v-if="!task.dataPlan"
-            class="quick"
-            type="button"
-            @click="notes[i] = quick"
-          >
-            只检查页面正常加载
-          </button>
-          <p class="tip" v-if="!task.dataPlan">
-            不用逐页填文案。仅检查加载时，会排除空白、持续加载和常见报错，不核对业务数据。
+          <p v-if="item.expected && !item.original">
+            <span>要验证什么</span>{{ item.expected }}
           </p>
-          <small
-            >说明对团队和本机 Agent 可见，请勿填写密码、验证码或密钥。</small
+          <details
+            v-if="
+              item.needs &&
+              !item.original &&
+              !final(item.result) &&
+              !item.active &&
+              !discoveryItem(task, item)
+            "
+            class="needs"
           >
-          <div class="row">
-            <button
-              v-if="notes[i]?.trim()"
-              class="primary"
-              @click="emit('resolve', 'supplement', i, notes[i].trim())"
-            >
-              生成补测用例
-            </button>
-            <button
-              v-else
-              class="primary"
-              @click="emit('resolve', 'supplement', i, '')"
-            >
-              {{
-                item.original
-                  ? "重测原用例"
-                  : discoveryItem(task, item)
-                    ? "生成角色补测用例"
-                    : item.childId
-                      ? "重新自动查找"
-                      : "让 Agent 自动查找"
-              }}
-            </button>
-            <button @click="selected = i">跳过此项</button>
-          </div>
-        </div>
-      </template>
+            <summary>查看原来缺少的条件</summary>
+            {{ item.needs }}
+          </details>
+          <p v-if="item.note && !discoveryItem(task, item)">{{ item.note }}</p>
+          <template v-if="canAct && !item.active && !final(item.result)">
+            <template v-if="task.dataPlan === scriptRecipe">
+              <p>
+                分阶段剧本流程无法单独补跑这一项。可点击「跳过此项」，在原因中记录人工核验结果或暂时无法验证的原因。
+              </p>
+              <button @click="selected = i">跳过此项</button>
+            </template>
+            <div v-else class="editor">
+              <p class="tip">
+                先生成补测用例，确认后再手动开始。跳过会记录为未执行。
+              </p>
+              <label
+                >这次想怎么测？
+                <textarea
+                  rows="2"
+                  maxlength="160"
+                  v-model="notes[i]"
+                  placeholder="说一句就行，例如：页面正常加载就行"
+                ></textarea>
+              </label>
+              <button
+                v-if="!task.dataPlan"
+                class="quick"
+                type="button"
+                @click="notes[i] = quick"
+              >
+                只检查页面正常加载
+              </button>
+              <p class="tip" v-if="!task.dataPlan">
+                不用逐页填文案。仅检查加载时，会排除空白、持续加载和常见报错，不核对业务数据。
+              </p>
+              <small
+                >说明对团队和本机 Agent
+                可见，请勿填写密码、验证码或密钥。</small
+              >
+              <div class="row">
+                <button
+                  v-if="notes[i]?.trim()"
+                  class="primary"
+                  @click="emit('resolve', 'supplement', i, notes[i].trim())"
+                >
+                  生成补测用例
+                </button>
+                <button
+                  v-else
+                  class="primary"
+                  @click="emit('resolve', 'supplement', i, '')"
+                >
+                  {{
+                    item.original
+                      ? "重测原用例"
+                      : discoveryItem(task, item)
+                        ? "生成角色补测用例"
+                        : item.childId
+                          ? "重新自动查找"
+                          : "让 Agent 自动查找"
+                  }}
+                </button>
+                <button @click="selected = i">跳过此项</button>
+              </div>
+            </div>
+          </template>
+        </template></template
+      >
+      <CaseRecord
+        :task="task"
+        :c="c"
+        :index="i"
+        :labels="labels"
+        :images="images"
+        @open="(id) => emit('open', id)"
+        @image="(idx) => emit('image', idx)"
+      />
     </article>
-  </details>
+  </section>
   <button
     v-if="canAct && !items.some((i) => i.active)"
     class="finish"
@@ -213,6 +287,18 @@ function confirmSkip(note: string) {
   <p v-if="task.finishNote">结束原因 · {{ task.finishNote }}</p>
 </template>
 <style scoped>
+.caseHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+article:has(.primary) {
+  border-color: #cec9fc;
+}
+
 summary {
   cursor: pointer;
   font-weight: 600;
@@ -227,11 +313,7 @@ article {
 article p {
   margin: 8px 0;
 }
-article strong {
-  display: block;
-  color: var(--p);
-  margin: 8px 0;
-}
+
 textarea {
   width: 100%;
   margin: 10px 0;
@@ -240,7 +322,6 @@ textarea {
   margin: 14px 0;
   color: var(--m);
 }
-.guide,
 .editor {
   padding: 12px 14px;
   border-radius: 10px;
@@ -248,9 +329,7 @@ textarea {
   margin-top: 12px;
   line-height: 1.6;
 }
-.guide p {
-  margin: 4px 0 0;
-}
+
 article p span {
   display: block;
   color: var(--m);

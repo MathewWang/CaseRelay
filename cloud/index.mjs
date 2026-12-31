@@ -9,6 +9,8 @@ import {
 } from "./review.mjs";
 import {
   actionable,
+  detail,
+  isRoutinePlan,
   present,
   taskFilter,
   loadScope,
@@ -864,10 +866,67 @@ async function team(user, name, b) {
       );
       return {};
     }
+    case "history":
+    case "caseHistory": {
+      const routine = b.action === "history";
+      const ref = await get(routine ? routines : "tasks", b.id);
+      check(
+        ref &&
+          (routine
+            ? ref.id === b.id
+            : !ref.parentId &&
+              Number.isInteger(b.index) &&
+              present(ref).report?.pending?.[b.index]),
+        "记录不存在",
+      );
+      const rows = await list(
+        "tasks",
+        100,
+        false,
+        "",
+        projectKey(ref),
+        (t) =>
+          t.owner === (routine ? user : ref.owner) &&
+          (routine
+            ? t.routineId === ref.id && !t.parentId && !isRoutinePlan(t)
+            : t.parentId === ref.id && t.itemIndex === b.index),
+      );
+      return rows
+        .map(present)
+        .map(
+          ({
+            id,
+            title,
+            created,
+            status,
+            progress,
+            actionHint,
+            followUp,
+            remaining,
+            owner,
+            name,
+            sites,
+            routineId,
+          }) => ({
+            id,
+            title,
+            created,
+            status,
+            progress,
+            actionHint,
+            followUp,
+            remaining,
+            owner,
+            name,
+            sites,
+            routineId,
+          }),
+        );
+    }
     case "detail": {
       const task = await get("tasks", b.id);
       check(task, "任务不存在");
-      return present(task);
+      return detail(task);
     }
     case "confirm":
     case "approve": {

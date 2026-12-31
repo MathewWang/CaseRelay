@@ -149,3 +149,27 @@ test("live skip stops only the matching case and never skips self-created data",
     assert.equal(run.status, dataPlan ? "passed" : "completed");
   }
 });
+import { detail } from "../../cloud/followup.mjs";
+test("final case results preserve failures after a limited check or skip, and group by index", () => {
+  const task = {
+    status: "completed",
+    report: {
+      cases: ["blocked", "failed", "failed"].map((status) => ({
+        name: "same",
+        status,
+      })),
+      pending: [
+        { caseIndex: 0, result: "passed" },
+        { caseIndex: 1, result: "passed", limited: true },
+        { caseIndex: 2, result: "skipped" },
+      ],
+    },
+  };
+  const view = detail(task);
+  assert.deepEqual(
+    view.report.cases.map((c) => c.finalStatus),
+    ["passed", "failed", "failed"],
+  );
+  assert.equal(view.progress, "通过 1 条 · 失败 2 条");
+  assert.equal(task.report.cases[0].finalStatus, undefined);
+});
